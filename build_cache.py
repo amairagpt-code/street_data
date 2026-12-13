@@ -54,27 +54,55 @@ def by_year(files, kind):
     return out
 
 
+# CSV header names are normalized the same way for accident, vehicle and
+# person files, before any column is matched:
+#   1. a leading UTF-8 byte-order mark is removed, whether it arrives as U+FEFF
+#      or, as happens with encoding="latin1", as the three characters
+#      U+00EF U+00BB U+00BF. The 2021 and 2022 accident files start with one;
+#      it was glued to "STATE", so STATE was silently dropped for those years.
+#   2. surrounding whitespace is removed.
+#   3. names are upper-cased (2001-2007 accident files use "latitude").
+# Then a duplicate name, or a required column that is still missing, ABORTS
+# the build instead of silently producing an all-NaN column.
+BOM_PREFIXES = ("\ufeff", "\u00ef\u00bb\u00bf")
+
+def clean_header(name):
+    n = str(name)
+    for bom in BOM_PREFIXES:
+        if n.startswith(bom):
+            n = n[len(bom):]
+            break
+    return n.strip().upper()
+
+def read_needed(path, needed):
+    """Read only the `needed` columns of a FARS CSV, matched by normalized name."""
+    t = pd.read_csv(path, encoding="latin1", low_memory=False,
+                    usecols=lambda c: clean_header(c) in needed)
+    t.columns = [clean_header(c) for c in t.columns]
+    dups = sorted(set(t.columns[t.columns.duplicated()]))
+    if dups:
+        raise SystemExit(f"ABORT: {path} has duplicate columns after normalizing: {dups}")
+    missing = [c for c in needed if c not in t.columns]
+    if missing:
+        raise SystemExit(f"ABORT: {path} is missing required columns {missing}")
+    return t
+
 AGE_GROUPS = [("HAS_CHILD", 0, 15), ("HAS_YOUTH", 16, 20), ("HAS_ADULT", 21, 59), ("HAS_OLDER", 60, 120)]
 
 def build_year(acc_file):
     yr = folder_year(acc_file)
     print("Reading accident:", acc_file)
-    a = pd.read_csv(f"s3://{acc_file}", encoding="latin1", low_memory=False,
-                    usecols=lambda c: c.upper() in ACC_COLS)
-    a.columns = a.columns.str.upper()
-    if a.columns.duplicated().any():
-        raise SystemExit(f"ABORT: duplicate columns after upper-casing in {acc_file}")
-    a = a[[c for c in ACC_COLS if c in a.columns]]
+    a = read_needed(f"s3://{acc_file}", ACC_COLS)
+    a = a[ACC_COLS]
     acc_cols = list(a.columns)
     # Per-year merging equals the old global merge only if every crash's YEAR
     # matches its folder year (vehicle/person YEAR comes from the folder).
-    if "YEAR" in a.columns and (a["YEAR"] != yr).any():
+    if (a["YEAR"] != yr).any():
         raise SystemExit(f"ABORT: YEAR values in {acc_file} differ from folder year {yr}")
 
     veh_file = vehicle_by_year.get(yr)
     if veh_file:
-        v = pd.read_csv(f"s3://{veh_file}", encoding="latin1", low_memory=False,
-                        usecols=lambda c: c in VEH_COLS)
+        v = read_needed(f"s3://{veh_file}", VEH_COLS)
         v["YEAR"] = yr
         drunk_counts = v[v["DR_DRINK"]==1].groupby(["YEAR","ST_CASE"]).size().reset_index(name="DRUNK_DR")
         del v
@@ -86,8 +114,7 @@ def build_year(acc_file):
     per_file = person_by_year.get(yr)
     if per_file:
         print("Reading person:", per_file)
-        per = pd.read_csv(f"s3://{per_file}", encoding="latin1", low_memory=False,
-                          usecols=lambda c: c in PER_COLS)
+        per = read_needed(f"s3://{per_file}", PER_COLS)
         per["YEAR"] = yr
     else:
         per = pd.DataFrame({"ST_CASE": pd.Series(dtype="int64"), "PER_TYP": pd.Series(dtype="int64"),
