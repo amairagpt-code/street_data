@@ -59,7 +59,7 @@ def assign_color(row):
     else:
         return "#ff8c00"
 
-df = pd.read_parquet("/home/ubuntu/fars_cache.parquet")
+df = pd.read_parquet(os.environ.get("FARS_CACHE_PATH", "/home/ubuntu/fars_cache.parquet"))
 
 k = 6378137
 df_by_year = {yr: grp.reset_index(drop=True) for yr, grp in df.groupby("YEAR")}
@@ -1010,7 +1010,19 @@ tab2 = TabPanel(child=tab2_layout, title="Year Comparison")
 tab3 = TabPanel(child=tab3_layout, title="Charts")
 tab4 = TabPanel(child=tour_layout, title="Tour")
 tab5 = TabPanel(child=tab5_layout, title="Playback")
-tabs = Tabs(tabs=[tab1, tab2, tab3, tab4, tab5], sizing_mode="stretch_both")
+_all_tabs = [tab1, tab2, tab3, tab4, tab5]
+# Stats tab (stats_tab.py). Built only when ENABLE_STATS_TAB=1 (default: off).
+# If it fails to build, the site loads without it.
+if os.environ.get("ENABLE_STATS_TAB") == "1":
+    try:
+        from stats_tab import build_stats_tab
+        _all_tabs.append(TabPanel(title="Stats", child=build_stats_tab(
+            df=df, filter_df=filter_df, state_codes=STATE_CODES,
+            widgets=dict(year=sel_year1, state=sel_state1, drunk=sel_drunk1, ped=sel_ped1,
+                         bike=sel_bike1, age=sel_age1, hour=hour_slider1))))
+    except Exception as e:
+        print(f"Stats tab disabled: {e!r}")
+tabs = Tabs(tabs=_all_tabs, sizing_mode="stretch_both")
 
 tour_tabs_ref[0] = tabs
 

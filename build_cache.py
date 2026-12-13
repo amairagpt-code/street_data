@@ -21,7 +21,7 @@ S3_BASE_PATH = "farsincidents/tempdata/"
 fs = None  # S3 connection, created in main() so this file can be imported by tests
 k = 6378137
 
-ACC_COLS = ['ST_CASE','YEAR','STATE','MONTH','DAY','HOUR','LATITUDE','LONGITUD','FATALS','PEDS']
+ACC_COLS = ['ST_CASE','YEAR','STATE','COUNTY','MONTH','DAY','HOUR','LATITUDE','LONGITUD','FATALS','PEDS']
 VEH_COLS = ['ST_CASE','DR_DRINK']
 PER_COLS = ['ST_CASE','PER_TYP','AGE']
 
