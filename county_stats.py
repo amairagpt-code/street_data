@@ -283,13 +283,16 @@ def _moran_stat(z, w, zz):
     return (w.n / w.s0()) * float(z @ w.lag(z)) / zz
 
 
-def moran(values, w, permutations=DEFAULT_PERMUTATIONS, seed=DEFAULT_SEED):
+def moran(values, w, permutations=DEFAULT_PERMUTATIONS, seed=DEFAULT_SEED, rng=None):
     """Global Moran's I with a permutation test (full random relabelling).
 
     p is (count_extreme + 1) / (permutations + 1), where count_extreme is the
     number of permuted I at least as extreme as observed, in the direction of
     the observed value (folded at the median, as esda does). z is
     (I - mean(sims)) / sd(sims).
+
+    rng: optional numpy Generator or RandomState. Default: default_rng(seed).
+    Tests pass a RandomState to reproduce esda's exact permutation sequence.
     """
     x = np.asarray(values, dtype=float)
     if len(x) != w.n:
@@ -305,7 +308,8 @@ def moran(values, w, permutations=DEFAULT_PERMUTATIONS, seed=DEFAULT_SEED):
     if zz == 0:
         raise ValueError("all values are identical; Moran's I is undefined")
     I = _moran_stat(z, w, zz)
-    rng = np.random.default_rng(seed)
+    if rng is None:
+        rng = np.random.default_rng(seed)
     sims = np.empty(permutations)
     for k in range(permutations):
         sims[k] = _moran_stat(rng.permutation(z), w, zz)
@@ -324,6 +328,7 @@ def moran(values, w, permutations=DEFAULT_PERMUTATIONS, seed=DEFAULT_SEED):
         "permutations": permutations,
         "seed": seed,
         "n": w.n,
+        "sims": sims,
     }
 
 

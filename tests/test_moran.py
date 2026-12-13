@@ -73,15 +73,41 @@ def test_matches_esda_on_lattice(seed):
     ids = list(adj)
     rng = np.random.default_rng(seed)
     vals = rng.gamma(2.0, size=len(ids)) + np.array([int(u.split("_")[0]) for u in ids]) * 0.3
-    ours = cs.moran(vals, cs.Weights(ids, adj), permutations=999, seed=seed)
+    ours = cs.moran(vals, cs.Weights(ids, adj), permutations=999,
+                    rng=np.random.RandomState(seed))
+    np.random.seed(seed)
     ref = esda_moran(vals, ids, adj)
     assert ours["I"] == pytest.approx(ref.I, abs=1e-12)
     assert ours["EI"] == pytest.approx(ref.EI, abs=1e-12)
-    # different RNG streams: permutation results agree within Monte Carlo error
-    assert ours["sims_mean"] == pytest.approx(ref.EI_sim, abs=0.01)
-    assert ours["sims_sd"] == pytest.approx(ref.seI_sim, rel=0.1)
-    assert ours["z_sim"] == pytest.approx(ref.z_sim, abs=0.35)
-    assert ours["sims_sd"] == pytest.approx(ref.seI_rand, rel=0.1)  # analytic randomization SE
+    assert ours["z_sim"] == pytest.approx(ref.z_sim, abs=1e-9)
+    assert ours["p_sim"] == ref.p_sim
+    # sanity: permutation SE close to esda's analytic randomization SE
+    assert ours["sims_sd"] == pytest.approx(ref.seI_rand, rel=0.1)
+
+
+@pytest.mark.parametrize("seed", [12345, 7, 2024])
+def test_exact_permutation_match_with_esda(data, seed):
+    """Same permutation sequence on both sides -> I, z and p must agree exactly.
+
+    esda draws from numpy's legacy global RNG; we pass an identically seeded
+    RandomState. Real Texas adjacency, EB-smoothed synthetic Poisson rates.
+    """
+    tx = data["meta"].FIPS[data["meta"].STATE_FIPS == "48"].tolist()
+    pop = data["pop"].loc[tx, "POP2020"].values.astype(float)
+    rng = np.random.default_rng(seed)
+    counts = rng.poisson(1.2e-4 * np.exp(np.linspace(-0.6, 0.6, len(tx))) * pop).astype(float)
+    eb, _ = cs.eb_smooth(counts, pop)
+    vals = eb * 1e5
+    ours = cs.moran(vals, cs.Weights(tx, data["adj"]), permutations=999,
+                    rng=np.random.RandomState(seed))
+    np.random.seed(seed)
+    ref = esda_moran(vals, tx, data["adj"], perms=999)
+    np.testing.assert_allclose(ours["sims"], ref.sim, rtol=0, atol=1e-12)
+    assert ours["I"] == pytest.approx(ref.I, abs=1e-12)
+    assert ours["z_sim"] == pytest.approx(ref.z_sim, abs=1e-9)
+    assert ours["p_sim"] == ref.p_sim            # exact: same integer count
+    assert ours["sims_mean"] == pytest.approx(ref.EI_sim, abs=1e-12)
+    assert ours["sims_sd"] == pytest.approx(ref.seI_sim, abs=1e-12)
 
 
 def test_matches_esda_on_real_counties(data):
@@ -96,10 +122,12 @@ def test_matches_esda_on_real_counties(data):
     np.testing.assert_allclose(eb, ref_eb, rtol=1e-12)
     w = cs.Weights(tx, data["adj"])
     assert w.islands() == []
-    ours = cs.moran(eb * 1e5, w)
+    ours = cs.moran(eb * 1e5, w, rng=np.random.RandomState(7))
+    np.random.seed(7)
     ref = esda_moran(eb * 1e5, tx, data["adj"])
     assert ours["I"] == pytest.approx(ref.I, abs=1e-12)
-    assert ours["z_sim"] == pytest.approx(ref.z_sim, abs=0.35)
+    assert ours["z_sim"] == pytest.approx(ref.z_sim, abs=1e-9)
+    assert ours["p_sim"] == ref.p_sim
 
 
 def test_eb_matches_esda_random(data):
@@ -155,6 +183,8 @@ def test_same_seed_identical_different_seed_changes_p():
     a = cs.moran(vals, w, seed=12345)
     b = cs.moran(vals, w, seed=12345)
     c = cs.moran(vals, w, seed=54321)
+    np.testing.assert_array_equal(a.pop("sims"), b.pop("sims"))
+    c.pop("sims")
     assert a == b
     assert c["I"] == a["I"]
     assert c["p_sim"] != a["p_sim"] or c["z_sim"] != a["z_sim"]
