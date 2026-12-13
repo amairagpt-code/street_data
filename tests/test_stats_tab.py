@@ -92,7 +92,7 @@ def test_runs_and_builds_csv(cache):
     assert kv["seed"] == "12345" and kv["permutations"] == "999"
     assert kv["filter_year_range"] == "2020" and kv["test"] == "Global Moran's I"
     assert float(kv["statistic_I"]) > 0 and kv["tests_run_this_session"] == "1"
-    assert "—" not in body and "—" not in text
+    assert "\u2014" not in body and "\u2014" not in text
 
 
 def test_same_seed_same_result_and_counter(cache):
