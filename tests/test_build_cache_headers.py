@@ -9,9 +9,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import build_cache as bc  # noqa: E402  (importable: S3 is only touched in main())
 
 BOM = b"\xef\xbb\xbf"
-ACC_HEADER = "STATE,ST_CASE,YEAR,MONTH,DAY,HOUR,LATITUDE,LONGITUD,FATALS,PEDS,EXTRA"
-ACC_ROWS = ["6,60001,2021,1,2,3,34.05,-118.25,1,0,x",
-            "48,480002,2021,5,6,22,29.76,-95.37,2,1,y"]
+ACC_HEADER = "STATE,COUNTY,ST_CASE,YEAR,MONTH,DAY,HOUR,LATITUDE,LONGITUD,FATALS,PEDS,EXTRA"
+ACC_ROWS = ["6,37,60001,2021,1,2,3,34.05,-118.25,1,0,x",
+            "48,201,480002,2021,5,6,22,29.76,-95.37,2,1,y"]
 
 
 def write(path, header, rows, bom=False):
@@ -58,7 +58,7 @@ def test_bom_only_stripped_at_start():
 
 
 def test_lowercase_and_whitespace_headers_parse(tmp_path):
-    hdr = "state , st_case,year,month,day,hour,latitude,longitud,fatals,peds"
+    hdr = "state , county,st_case,year,month,day,hour,latitude,longitud,fatals,peds"
     t = bc.read_needed(write(tmp_path / "a.csv", hdr, [r.rsplit(",", 1)[0] for r in ACC_ROWS]), bc.ACC_COLS)
     assert t["STATE"].tolist() == [6, 48] and t["LATITUDE"].tolist() == [34.05, 29.76]
 
@@ -99,4 +99,6 @@ def test_build_year_end_to_end_with_bom(tmp_path, monkeypatch):
     out, cols = bc.build_year(rel + "accident.csv")
     assert cols[:3] == ["ST_CASE", "YEAR", "STATE"]
     assert out["STATE"].tolist() == [6, 48] and out["STATE"].notna().all()
+    if "COUNTY" in bc.ACC_COLS:
+        assert out["COUNTY"].tolist() == [37, 201]
     assert out["DRUNK_DR"].tolist() == [1, 0] and out["PBICYC"].tolist() == [0, 1]
