@@ -321,13 +321,8 @@ def build_stats_tab(df, filter_df, widgets, state_codes):
         csv_src.data = dict(csv=[build_csv(res, fs, summary)], name=[f"fars_morans_i_{stamp}.csv"])
         dl_btn.disabled = False
 
-    run_btn.on_click(lambda: on_run())
     def on_filter_change(attr, old, new):
         show_selection()
-
-    for key in ("year", "state", "drunk", "ped", "bike", "age"):
-        widgets[key].on_change("value", on_filter_change)
-    widgets["hour"].on_change("value_throttled", on_filter_change)
 
     show_selection(); show_counter(); show_caveats()
     result_div.text = _panel('<span style="color:#888;">Press <b>Run test</b> to compute Moran\'s I '
@@ -338,6 +333,16 @@ def build_stats_tab(df, filter_df, widgets, state_codes):
     left = column(selection_div, controls, counter_div, caveat_div, width=420, sizing_mode="fixed",
                   styles={"gap": "12px"})
     right = column(result_div, p, sizing_mode="stretch_width", styles={"gap": "12px"})
-    return column(header, row(left, right, sizing_mode="stretch_width", styles={"gap": "20px"}),
-                  sizing_mode="stretch_both",
-                  styles={"background": DARK_BG, "padding": "16px 24px", "overflow-y": "auto"})
+    layout = column(header, row(left, right, sizing_mode="stretch_width", styles={"gap": "20px"}),
+                    sizing_mode="stretch_both",
+                    styles={"background": DARK_BG, "padding": "16px 24px", "overflow-y": "auto"})
+
+    # Attach handlers LAST. Everything above can fail without leaving anything
+    # attached to the app's Heatmap widgets. Look up every widget first, so a
+    # missing key fails before the first handler is attached.
+    targets = [(widgets[k], "value") for k in ("year", "state", "drunk", "ped", "bike", "age")]
+    targets.append((widgets["hour"], "value_throttled"))
+    run_btn.on_click(lambda: on_run())
+    for widget, prop in targets:
+        widget.on_change(prop, on_filter_change)
+    return layout

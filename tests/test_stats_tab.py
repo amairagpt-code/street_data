@@ -139,3 +139,34 @@ def test_without_county_column_shows_message(cache):
 def test_years_from_label():
     assert stats_tab._years_from_label("2020-2024") == [2020, 2021, 2022, 2023, 2024]
     assert stats_tab._years_from_label("2001") == [2001]
+
+
+def attached(w):
+    """Python change handlers on each Heatmap widget (Bokeh keeps them in _callbacks)."""
+    return {k: sum(len(v) for v in m._callbacks.values()) for k, m in w.items()}
+
+
+def test_success_attaches_one_handler_per_widget(cache):
+    w = widgets()
+    stats_tab.build_stats_tab(cache, make_filter(cache), w, STATE_CODES)
+    assert attached(w) == {k: 1 for k in w}
+
+
+def test_failure_while_building_layout_leaves_no_handlers(cache, monkeypatch):
+    """The tab fails late (while assembling the layout): app widgets stay untouched."""
+    w = widgets()
+    def boom(*a, **k):
+        raise RuntimeError("layout failed")
+    monkeypatch.setattr(stats_tab, "row", boom)
+    with pytest.raises(RuntimeError, match="layout failed"):
+        stats_tab.build_stats_tab(cache, make_filter(cache), w, STATE_CODES)
+    assert attached(w) == {k: 0 for k in w}
+
+
+def test_missing_widget_key_leaves_no_handlers(cache):
+    """A missing widget fails before the FIRST handler is attached, not halfway."""
+    w = widgets()
+    del w["hour"]
+    with pytest.raises(KeyError):
+        stats_tab.build_stats_tab(cache, make_filter(cache), w, STATE_CODES)
+    assert attached(w) == {k: 0 for k in w}
