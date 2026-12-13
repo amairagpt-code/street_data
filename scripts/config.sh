@@ -7,4 +7,4 @@ STAGING_PORT=5007
 SSH="ssh -i $SSH_KEY -o StrictHostKeyChecking=accept-new"
 RSYNC_SSH="ssh -i $SSH_KEY -o StrictHostKeyChecking=accept-new"
 # Files that make up the app. Add new .py modules here.
-APP_FILES="app.py stats_tab.py"
+APP_FILES="app.py stats_tab.py county_stats.py"

@@ -1,15 +1,60 @@
 {
- "map": {
-  "02063": "02261",
-  "02066": "02261",
-  "02270": "02158",
-  "46113": "46102",
-  "51515": "51019",
-  "51560": "51005"
+ "recode": {
+  "02063": {
+   "to": "02261",
+   "reason": "Chugach CA, created 2019-01-02 from Valdez-Cordova (02-261); merged back into one unit",
+   "source": "Census county changes, 2010s"
+  },
+  "02066": {
+   "to": "02261",
+   "reason": "Copper River CA, created 2019-01-02 from Valdez-Cordova (02-261); merged back into one unit",
+   "source": "Census county changes, 2010s"
+  },
+  "02270": {
+   "to": "02158",
+   "reason": "Wade Hampton CA renamed and recoded Kusilvak CA (02-158), 2015-07-01",
+   "source": "Census county changes, 2010s"
+  },
+  "46113": {
+   "to": "46102",
+   "reason": "Shannon County renamed and recoded Oglala Lakota County (46-102), 2015-05-01",
+   "source": "Census county changes, 2010s"
+  },
+  "51515": {
+   "to": "51019",
+   "reason": "Bedford city changed to town status, added to Bedford County (51-019), 2013-07-01",
+   "source": "Census county changes, 2010s"
+  },
+  "51560": {
+   "to": "51005",
+   "reason": "Clifton Forge city changed to town status, added to Alleghany County (51-005), 2001-07-01",
+   "source": "Census county changes, 2000s"
+  }
  },
- "ambiguous_drop": [
-  "02201",
-  "02232",
-  "02280"
- ]
+ "split_drop": {
+  "02201": {
+   "reason": "Prince of Wales-Outer Ketchikan CA, split 2008 into 02-198, 02-130 and 02-275",
+   "source": "Census county changes, 2000s"
+  },
+  "02232": {
+   "reason": "Skagway-Hoonah-Angoon CA, split 2007 into 02-230 and 02-105",
+   "source": "Census county changes, 2000s"
+  },
+  "02280": {
+   "reason": "Wrangell-Petersburg CA, split 2008 into 02-275 and 02-195",
+   "source": "Census county changes, 2000s"
+  }
+ },
+ "ct_planning_regions": {
+  "09110": "Capitol",
+  "09120": "Greater Bridgeport",
+  "09130": "Lower Connecticut River Valley",
+  "09140": "Naugatuck Valley",
+  "09150": "Northeastern Connecticut",
+  "09160": "Northwest Hills",
+  "09170": "South Central Connecticut",
+  "09180": "Southeastern Connecticut",
+  "09190": "Western Connecticut"
+ },
+ "ct_planning_regions_source": "Census county changes, 2020s"
 }

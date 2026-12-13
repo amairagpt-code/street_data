@@ -33,18 +33,39 @@ STATES_50_DC = {f"{s:02d}" for s in [
     45, 46, 47, 48, 49, 50, 51, 53, 54, 55, 56]}
 
 # Code changes between 2001 and 2024, mapped onto 2020-vintage analysis units.
-# Source: Census "Substantial Changes to Counties and County Equivalent Entities".
-CROSSWALK = {
-    "02063": "02261",  # Chugach (2019 split of Valdez-Cordova): merged back
-    "02066": "02261",  # Copper River (2019 split of Valdez-Cordova): merged back
-    "02270": "02158",  # Wade Hampton renamed Kusilvak (2015)
-    "46113": "46102",  # Shannon renamed Oglala Lakota (2015)
-    "51515": "51019",  # Bedford city merged into Bedford County (2013)
-    "51560": "51005",  # Clifton Forge city merged into Alleghany County (2001)
+# Every entry was checked against the Census pages "Changes to Counties or
+# County Equivalent Entities" for the 2000s, 2010s and 2020s:
+#   https://www.census.gov/programs-surveys/geography/technical-documentation/county-changes.2000.html
+#   https://www.census.gov/programs-surveys/geography/technical-documentation/county-changes.2010.html
+#   https://www.census.gov/programs-surveys/geography/technical-documentation/county-changes.html
+CENSUS_2000S = "Census county changes, 2000s"
+CENSUS_2010S = "Census county changes, 2010s"
+CENSUS_2020S = "Census county changes, 2020s"
+RECODES = {
+    "02063": ("02261", "Chugach CA, created 2019-01-02 from Valdez-Cordova (02-261); merged back into one unit", CENSUS_2010S),
+    "02066": ("02261", "Copper River CA, created 2019-01-02 from Valdez-Cordova (02-261); merged back into one unit", CENSUS_2010S),
+    "02270": ("02158", "Wade Hampton CA renamed and recoded Kusilvak CA (02-158), 2015-07-01", CENSUS_2010S),
+    "46113": ("46102", "Shannon County renamed and recoded Oglala Lakota County (46-102), 2015-05-01", CENSUS_2010S),
+    "51515": ("51019", "Bedford city changed to town status, added to Bedford County (51-019), 2013-07-01", CENSUS_2010S),
+    "51560": ("51005", "Clifton Forge city changed to town status, added to Alleghany County (51-005), 2001-07-01", CENSUS_2000S),
 }
-# Pre-2010 Alaska codes that were SPLIT across current units. A crash coded
-# with these cannot be assigned to one unit, so stats_tab drops and counts it.
-AMBIGUOUS = ["02201", "02232", "02280"]
+CROSSWALK = {old: new for old, (new, _, _) in RECODES.items()}
+# Codes SPLIT across several current units. A crash coded with these cannot
+# be placed in one unit without guessing, so it is dropped and counted.
+SPLIT_DROP = {
+    "02201": ("Prince of Wales-Outer Ketchikan CA, split 2008 into 02-198, 02-130 and 02-275", CENSUS_2000S),
+    "02232": ("Skagway-Hoonah-Angoon CA, split 2007 into 02-230 and 02-105", CENSUS_2000S),
+    "02280": ("Wrangell-Petersburg CA, split 2008 into 02-275 and 02-195", CENSUS_2000S),
+}
+# Connecticut planning regions (county equivalents in Census products from
+# 2022). They cross the old county lines, so they cannot be mapped to the 8
+# old-county units. In any year where FARS uses them, ALL Connecticut crashes
+# and Connecticut's population for that year are excluded together.
+CT_PLANNING_REGIONS = {
+    "09110": "Capitol", "09120": "Greater Bridgeport", "09130": "Lower Connecticut River Valley",
+    "09140": "Naugatuck Valley", "09150": "Northeastern Connecticut", "09160": "Northwest Hills",
+    "09170": "South Central Connecticut", "09180": "Southeastern Connecticut", "09190": "Western Connecticut",
+}
 
 CT_OLD = [f"090{c:02d}" for c in range(1, 16, 2)]  # 09001..09015
 
@@ -127,8 +148,12 @@ def main(dl):
     })
     meta.to_csv(out / "county_meta.csv", index=False)
     (out / "county_queen_adjacency.json").write_text(json.dumps(adj, separators=(",", ":")))
-    (out / "fars_county_crosswalk.json").write_text(json.dumps(
-        {"map": CROSSWALK, "ambiguous_drop": AMBIGUOUS}, indent=1))
+    (out / "fars_county_crosswalk.json").write_text(json.dumps({
+        "recode": {k: {"to": v[0], "reason": v[1], "source": v[2]} for k, v in RECODES.items()},
+        "split_drop": {k: {"reason": v[0], "source": v[1]} for k, v in SPLIT_DROP.items()},
+        "ct_planning_regions": CT_PLANNING_REGIONS,
+        "ct_planning_regions_source": CENSUS_2020S,
+    }, indent=1))
 
     print("units", len(g), "| islands", sum(1 for v in adj.values() if not v),
           "| links", sum(len(v) for v in adj.values()) // 2)
