@@ -3,7 +3,7 @@
 Usage:
     python scripts/compare_cache.py REFERENCE.parquet CANDIDATE.parquet
         [--ignore-extra COUNTY,...]
-        [--expect-changes STATE,STATE_NAME --in-years 2021,2022]
+        [--expect-changes STATE,STATE_NAME --in-years 2021,2022 [--require-changes]]
 
 Checks, in order (stops at the first failure, exit code 1):
   1. column list and order (candidate minus ignored extras == reference)
@@ -14,6 +14,9 @@ Checks, in order (stops at the first failure, exit code 1):
      everywhere else they must hold the same values. Every other column must
      be exactly equal in every year. Changed cells are counted and summarized.
   5. order of the year blocks in the file
+  6. with --require-changes: every --expect-changes column must actually
+     change in every --in-years year (an absent expected change FAILS;
+     without this flag, "expected" only means "allowed")
 
 Read-only. Loads one year at a time to keep memory low.
 """
@@ -33,7 +36,7 @@ def label(s):
     return s.astype(object).where(s.notna(), "<missing>").map(str)
 
 
-def main(ref_path, cand_path, ignore, expect, in_years):
+def main(ref_path, cand_path, ignore, expect, in_years, require=False):
     ref_cols = pq.read_schema(ref_path).names
     cand_cols = pq.read_schema(cand_path).names
     extra = [c for c in cand_cols if c not in ref_cols]
@@ -118,6 +121,13 @@ def main(ref_path, cand_path, ignore, expect, in_years):
         print("FAIL 5 year blocks appear in a different order:", ref_years, cand_years)
         return 1
     print("PASS 5 row order of year blocks matches")
+    if require:
+        absent = [(k, y) for k in expect for y in sorted(in_years) if not changes[k].get(y)]
+        if absent:
+            print("FAIL 6 expected changes absent:",
+                  ", ".join(f"{k} in {y}" for k, y in absent))
+            return 1
+        print(f"PASS 6 every expected-change column changed in every year {sorted(in_years)}")
     return 0
 
 
@@ -135,6 +145,16 @@ if __name__ == "__main__":
     ignore = opt(args, "--ignore-extra")
     expect = opt(args, "--expect-changes")
     in_years = {int(y) for y in opt(args, "--in-years")}
+    require = "--require-changes" in args
+    if require:
+        args.remove("--require-changes")
     if expect and not in_years:
-        sys.exit("--expect-changes needs --in-years")
-    sys.exit(main(args[0], args[1], ignore, expect, in_years))
+        print("usage error: --expect-changes needs --in-years")
+        sys.exit(2)
+    if require and not expect:
+        print("usage error: --require-changes needs --expect-changes and --in-years")
+        sys.exit(2)
+    if len(args) != 2:
+        print("usage error: need exactly REFERENCE.parquet and CANDIDATE.parquet")
+        sys.exit(2)
+    sys.exit(main(args[0], args[1], ignore, expect, in_years, require))
