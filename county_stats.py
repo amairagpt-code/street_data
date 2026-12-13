@@ -391,6 +391,19 @@ def run_moran_test(selected, data, years, ct_years=(), state_fips=None,
     out["dropped_units"] = dropped_units
     out["n_units_dropped"] = sum(len(v) for v in dropped_units.values())
 
+    # Per-county detail for every dropped county (name, FIPS, reason, crashes),
+    # and the states whose candidate counties were ALL dropped.
+    names = meta.set_index("FIPS").NAME
+    detail = [{"FIPS": u, "NAME": str(names.get(u, "")), "STATE_FIPS": u[:2],
+               "reason": reason, "crashes": int(counts.get(u, 0))}
+              for reason, us in dropped_units.items() for u in us]
+    detail.sort(key=lambda d: (d["reason"], -d["crashes"], d["FIPS"]))
+    out["dropped_county_detail"] = detail
+    dropped_set = {d["FIPS"] for d in detail}
+    unit_state = pd.Series([u[:2] for u in units], index=units)
+    out["states_fully_dropped"] = sorted(
+        s for s, grp in unit_state.groupby(unit_state) if set(grp.index) <= dropped_set)
+
     counts, expo = counts.reindex(keep), expo.reindex(keep)
     out["n_units"] = int(len(keep))
     out["n_units_with_crash"] = int((counts > 0).sum())

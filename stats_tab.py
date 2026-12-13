@@ -92,6 +92,11 @@ def build_stats_tab(df, filter_df, widgets, state_codes):
     state_codes: {int FIPS: state name}, the app's STATE_CODES.
     """
     name_to_fips = {v: f"{k:02d}" for k, v in state_codes.items()}
+    fips_to_name = {f"{k:02d}": v for k, v in state_codes.items()}
+
+    def states_label(state_fips_list):
+        """['09'] -> 'Connecticut (09)'; [] -> ''."""
+        return ", ".join(f"{fips_to_name.get(s, 'State')} ({s})" for s in state_fips_list)
     session = {"tests_run": 0, "refused": 0}
 
     header = Div(sizing_mode="stretch_width", text=(
@@ -219,6 +224,7 @@ def build_stats_tab(df, filter_df, widgets, state_codes):
         ]
         params += [(f"crashes_dropped_{k}", v) for k, v in sorted(res["drop_by_category"].items())]
         params += [(f"counties_dropped_{k}", ";".join(v)) for k, v in res["dropped_units"].items()]
+        params += [("states_with_every_county_dropped", states_label(res["states_fully_dropped"]) or "none")]
         params += [("connecticut_excluded_years", ";".join(map(str, summary["ct_years"])) or "none"),
                    ("whole_cache_crashes_unassignable_share", f"{summary['dropped_share']:.6f}"),
                    ("whole_cache_crashes_recoded_share", f"{summary['recoded_share']:.6f}"),
@@ -227,6 +233,10 @@ def build_stats_tab(df, filter_df, widgets, state_codes):
                    ("boundary_source", "Census cb_2020_us_county_500k, queen contiguity")]
         for k, v in params:
             wr.writerow([k, v])
+        wr.writerow([])
+        wr.writerow(["dropped_county_FIPS", "NAME", "reason", "crashes"])
+        for d in res["dropped_county_detail"]:
+            wr.writerow([d["FIPS"], d["NAME"], d["reason"], d["crashes"]])
         wr.writerow([])
         wr.writerow(["FIPS", "NAME", "crashes", "person_years", "eb_rate_per_100k", "spatial_lag"])
         names = _county_data()["meta"].set_index("FIPS").NAME
@@ -242,9 +252,18 @@ def build_stats_tab(df, filter_df, widgets, state_codes):
         drop_lines = "".join(
             f"<li>{html.escape(cs.CATEGORIES[k][1] if k in cs.CATEGORIES else 'Outside the selected state')}: "
             f"{v:,} crashes</li>" for k, v in sorted(res["drop_by_category"].items()) if v)
-        unit_lines = "".join(
-            f"<li>{html.escape(k)}: {len(v)} ({html.escape(', '.join(v[:12]))}{' ...' if len(v) > 12 else ''})</li>"
-            for k, v in res["dropped_units"].items())
+        unit_lines = ""
+        for reason in res["dropped_units"]:
+            ds = [d for d in res["dropped_county_detail"] if d["reason"] == reason]
+            items = "".join(f"<li>{html.escape(d['NAME'])} ({d['FIPS']}): {d['crashes']:,} crashes</li>" for d in ds)
+            unit_lines += (f"<li>{html.escape(reason)}: {len(ds)} counties, "
+                           f"{sum(d['crashes'] for d in ds):,} crashes"
+                           f'<ul style="margin:2px 0 4px;padding-left:16px;">{items}</ul></li>')
+        full = states_label(res["states_fully_dropped"])
+        full_note = (f'<p style="color:#ffd700;font-size:12px;margin:10px 0 2px;">'
+                     f'Every county in {html.escape(full)} was dropped, so '
+                     f'{"this state is" if len(res["states_fully_dropped"]) == 1 else "these states are"} '
+                     f'not represented in this test.</p>') if full else ""
         stats_tbl = "".join([
             _kv("Moran's I", f"{I:.4f}", "#ff8c00"),
             _kv("Expected I under no pattern", f"{EI:.5f}"),
@@ -258,6 +277,7 @@ def build_stats_tab(df, filter_df, widgets, state_codes):
             _kv("Crashes used", f"{res['crashes_used']:,}"),
             _kv("Counties used", f"{res['n_units']:,} ({res['n_units_with_crash']:,} with at least one crash)"),
             _kv("Counties dropped", f"{res['n_units_dropped']:,}"),
+            _kv("Crashes in dropped counties", f"{res['crashes_in_dropped_units']:,}"),
         ])
         floor = 1.0 / (res["permutations"] + 1)
         p_note = (f"p = {floor:.3f} is the smallest value {res['permutations']} permutations can give: "
@@ -271,7 +291,8 @@ def build_stats_tab(df, filter_df, widgets, state_codes):
             + (f'<p style="color:#888;font-size:11px;margin:10px 0 2px;">Crashes not used</p>'
                f'<ul style="font-size:11px;color:#aaa;margin:0;padding-left:18px;">{drop_lines}</ul>' if drop_lines else "")
             + (f'<p style="color:#888;font-size:11px;margin:10px 0 2px;">Counties dropped, and why</p>'
-               f'<ul style="font-size:11px;color:#aaa;margin:0;padding-left:18px;">{unit_lines}</ul>' if unit_lines else ""))
+               f'<ul style="font-size:11px;color:#aaa;margin:0;padding-left:18px;">{unit_lines}</ul>' if unit_lines else "")
+            + full_note)
         sc = res["scatter"]
         names = _county_data()["meta"].set_index("FIPS").NAME
         pts.data = dict(FIPS=list(sc.FIPS), NAME=[names.get(f, "") for f in sc.FIPS],

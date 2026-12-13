@@ -275,6 +275,21 @@ def test_pipeline_runs_and_reports_drops(data):
     assert r["n_units"] + r["n_units_dropped"] == len(meta)
     assert r["I"] > 0.1 and r["p_sim"] <= 0.01
     assert r["crashes_used"] + r["crashes_in_dropped_units"] + 9 == r["crashes_selected"]
+    # per-county detail: every dropped county, with its exact crash count
+    from collections import Counter
+    n_in = Counter(fips)
+    det = r["dropped_county_detail"]
+    assert len(det) == r["n_units_dropped"]
+    assert sum(d["crashes"] for d in det) == r["crashes_in_dropped_units"]
+    for d in det:
+        assert d["crashes"] == n_in[d["FIPS"]], d
+        assert d["NAME"] == meta.set_index("FIPS").NAME[d["FIPS"]]
+        assert d["reason"] == "no neighbors (island)" and d["STATE_FIPS"] == d["FIPS"][:2]
+    hi = {d["FIPS"]: d for d in det}["15001"]
+    assert hi["NAME"] == "Hawaii" and hi["crashes"] == n_in["15001"] >= 3
+    assert [d["crashes"] for d in det] == sorted((d["crashes"] for d in det), reverse=True)
+    # Hawaii keeps Maui and Kalawao (neighbors of each other): no state fully dropped
+    assert r["states_fully_dropped"] == []
     sc = r["scatter"]
     assert len(sc) == r["n_units"] and np.isfinite(sc[["rate", "lag"]].values).all()
     # slope of lag on rate equals I for row-standardized weights
@@ -297,3 +312,26 @@ def test_pipeline_ct_only_excluded_years_drops_ct_units(data):
     r = cs.run_moran_test(rows, data, [2022], ct_years={2022})
     assert sorted(r["dropped_units"]["no population for selected years"]) == sorted(ct)
     assert r["drop_by_category"]["ct_year_excluded"] == 2 * len(ct)
+    # every Connecticut county dropped -> the state is reported as fully dropped
+    assert r["states_fully_dropped"] == ["09"]
+    ct_det = [d for d in r["dropped_county_detail"] if d["STATE_FIPS"] == "09"]
+    assert sorted(d["FIPS"] for d in ct_det) == sorted(ct)
+    assert all(d["reason"] == "no population for selected years" for d in ct_det)
+    # their crashes were already excluded at assignment, so 0 crashes each here
+    assert all(d["crashes"] == 0 for d in ct_det)
+    assert r["crashes_in_dropped_units"] == sum(d["crashes"] for d in r["dropped_county_detail"])
+
+
+def test_pipeline_state_filter_detail_and_partial_state(data):
+    """State filter on Hawaii: 3 island counties dropped with counts; state NOT fully dropped."""
+    hi = data["meta"].FIPS[data["meta"].STATE_FIPS == "15"].tolist()
+    rows = crash_rows(["15003"] * 9 + ["15001"] * 4 + ["15009"] * 2 + ["06037"] * 3)
+    r = cs.run_moran_test(rows, data, [2020], state_fips="15")
+    assert r["refused"]                                    # too small, but detail is still reported
+    det = {d["FIPS"]: d for d in r["dropped_county_detail"]}
+    assert set(det) == {"15001", "15003", "15007"} and set(det) < set(hi)
+    assert (det["15003"]["crashes"], det["15001"]["crashes"], det["15007"]["crashes"]) == (9, 4, 0)
+    assert det["15003"]["NAME"] == "Honolulu"
+    assert r["crashes_in_dropped_units"] == 13
+    assert r["drop_by_category"]["outside_selected_state"] == 3   # the 06037 rows
+    assert r["states_fully_dropped"] == []

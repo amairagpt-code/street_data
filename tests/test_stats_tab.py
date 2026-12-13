@@ -95,6 +95,69 @@ def test_runs_and_builds_csv(cache):
     assert "\u2014" not in body and "\u2014" not in text
 
 
+def csv_blocks(body):
+    """CSV text -> list of blocks (blank-line separated), each a list of rows."""
+    return [list(csv.reader(io.StringIO(b))) for b in body.strip().split("\r\n\r\n")]
+
+
+def run_and_read(cache, year="2020"):
+    w = widgets()
+    w["year"].value = year
+    lay = stats_tab.build_stats_tab(cache, make_filter(cache), w, STATE_CODES)
+    click(find(lay, Button, "Run test"))
+    src = [m for m in lay.references() if getattr(m, "data", None) is not None and "csv" in m.data][0]
+    return all_text(lay), csv_blocks(src.data["csv"][0])
+
+
+def raw_fips(df):
+    return df.STATE.astype(int).map("{:02d}".format) + df.COUNTY.astype(int).map("{:03d}".format)
+
+
+def test_panel_and_csv_list_dropped_counties(cache):
+    text, blocks = run_and_read(cache, "2020")
+    meta = cs.load_county_data()["meta"].set_index("FIPS")
+    islands = sorted(meta.index[meta.N_NEIGHBORS == 0])
+    assert len(islands) == 8
+    sel = cache[cache.YEAR == 2020]
+    expected = {f: int((raw_fips(sel) == f).sum()) for f in islands}   # counted independently
+    total = sum(expected.values())
+    assert total > 0
+    # panel: total row, per-reason summary, one line per county with name, FIPS, count
+    assert f"Crashes in dropped counties</td>" in text
+    assert f">{total:,}</td>" in text.split("Crashes in dropped counties")[1][:200]
+    assert f"no neighbors (island): 8 counties, {total:,} crashes" in text
+    for f in islands:
+        assert f"{meta.NAME[f]} ({f}): {expected[f]:,} crashes" in text, f
+    assert "Every county in" not in text
+    # CSV: key/value total, state line, and a dropped-county section
+    kv = dict(r for r in blocks[0] if len(r) == 2)
+    assert kv["crashes_in_dropped_counties"] == str(total)
+    assert kv["states_with_every_county_dropped"] == "none"
+    assert blocks[1][0] == ["dropped_county_FIPS", "NAME", "reason", "crashes"]
+    rows = {r[0]: r for r in blocks[1][1:]}
+    assert set(rows) == set(islands)
+    for f in islands:
+        assert rows[f][1:] == [meta.NAME[f], "no neighbors (island)", str(expected[f])]
+    assert blocks[2][0][:2] == ["FIPS", "NAME"]                         # per-county table still last
+
+
+def test_state_with_every_county_dropped_is_named(cache):
+    """Planning-region codes in 2021 exclude all of Connecticut for a 2021 selection."""
+    extra = pd.DataFrame({"STATE": 9.0, "COUNTY": [110.0, 120.0, 130.0], "YEAR": 2021,
+                          "ST_CASE": [10**9, 10**9 + 1, 10**9 + 2], "STATE_NAME": "Connecticut", "HOUR": 5})
+    df = pd.concat([cache, extra], ignore_index=True)
+    text, blocks = run_and_read(df, "2021")
+    assert "Every county in Connecticut (09) was dropped, so this state is not represented in this test." in text
+    kv = dict(r for r in blocks[0] if len(r) == 2)
+    assert kv["states_with_every_county_dropped"] == "Connecticut (09)"
+    assert kv["connecticut_excluded_years"] == "2021"
+    ct_rows = [r for r in blocks[1][1:] if r[0].startswith("09")]
+    assert len(ct_rows) == 8 and all(r[2] == "no population for selected years" for r in ct_rows)
+    assert "no population for selected years: 8 counties" in text
+    # crashes column of the dropped section adds up to the reported total
+    assert sum(int(r[3]) for r in blocks[1][1:]) == int(kv["crashes_in_dropped_counties"])
+
+
 def test_same_seed_same_result_and_counter(cache):
     w = widgets()
     lay = stats_tab.build_stats_tab(cache, make_filter(cache), w, STATE_CODES)
