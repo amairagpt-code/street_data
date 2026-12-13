@@ -1,0 +1,9 @@
+# Versions marked "check" were not recorded anywhere. Run `pip freeze` on the EC2 box
+# and pin what is actually running there.
+bokeh==3.9.0      # matches the version running on EC2 (verified from staging log, Dec 2026)
+pandas
+numpy
+pyarrow           # needed for pd.read_parquet / to_parquet
+requests
+jinja2
+s3fs              # only needed on the machine that runs build_cache.py

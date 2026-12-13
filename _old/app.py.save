@@ -1,0 +1,227 @@
+import re
+import math
+import pandas as pd
+import numpy as np
+import s3fs
+from bokeh.plotting import figure, curdoc
+from bokeh.models import ColumnDataSource, HoverTool, Select, WMTSTileSource, RangeSlider
+from bokeh.layouts import column, row
+from bokeh.models.widgets import Div
+
+STATE_CODES = {
+    1:'Alabama',2:'Alaska',4:'Arizona',5:'Arkansas',6:'California',
+    8:'Colorado',9:'Connecticut',10:'Delaware',11:'District of Columbia',
+    12:'Florida',13:'Georgia',15:'Hawaii',16:'Idaho',17:'Illinois',
+    18:'Indiana',19:'Iowa',20:'Kansas',21:'Kentucky',22:'Louisiana',
+    23:'Maine',24:'Maryland',25:'Massachusetts',26:'Michigan',
+    27:'Minnesota',28:'Mississippi',29:'Missouri',30:'Montana',
+    31:'Nebraska',32:'Nevada',33:'New Hampshire',34:'New Jersey',
+    35:'New Mexico',36:'New York',37:'North Carolina',38:'North Dakota',
+    39:'Ohio',40:'Oklahoma',41:'Oregon',42:'Pennsylvania',
+    44:'Rhode Island',45:'South Carolina',46:'South Dakota',47:'Tennessee',
+    48:'Texas',49:'Utah',50:'Vermont',51:'Virginia',53:'Washington',
+    54:'West Virginia',55:'Wisconsin',56:'Wyoming'
+}
+
+S3_BASE_PATH = "farsincidents/tempdata/"
+fs = s3fs.S3FileSystem()
+
+# LOAD ACCIDENT FILES
+accident_files = (
+    fs.glob(S3_BASE_PATH + "FARS*NationalCSV/*[Aa][Cc][Cc][Ii][Dd][Ee][Nn][Tt].csv") +
+    fs.glob(S3_BASE_PATH + "FARS*NationalCSV/*[Aa][Cc][Cc][Ii][Dd][Ee][Nn][Tt].CSV")
+)
+accident_files = list({f.lower(): f for f in accident_files}.values())
+print("Found accident files:", len(accident_files))
+
+dfs = []
+for f in accident_files:
+    print("Reading:", f)
+    dfs.append(pd.read_csv(f"s3://{f}", encoding="latin1", low_memory=False))
+df = pd.concat(dfs, ignore_index=True)
+print("Accident rows:", len(df))
+
+# LOAD PBTYPE FILES -- add YEAR from folder name since pbtype has no YEAR column
+pbtype_files = (
+    fs.glob(S3_BASE_PATH + "FARS*NationalCSV/pbtype.csv") +
+    fs.glob(S3_BASE_PATH + "FARS*NationalCSV/PBTYPE.CSV")
+)
+pbtype_files = list({f.lower(): f for f in pbtype_files}.values())
+print("Found pbtype files:", len(pbtype_files))
+
+pb_dfs = []
+for f in pbtype_files:
+    match = re.search(r"FARS(\d{4})NationalCSV", f, re.IGNORECASE)
+    year = int(match.group(1)) if match else None
+    print(f"Reading pbtype year={year}: {f}")
+    temp = pd.read_csv(f"s3://{f}", encoding="latin1", low_memory=False)
+    temp["YEAR"] = year
+    pb_dfs.append(temp)
+
+pb = pd.concat(pb_dfs, ignore_index=True).drop_duplicates()
+print("Pbtype rows:", len(pb))
+print("Cyclists (PBPTYPE==6):", (pb["PBPTYPE"] == 6).sum())
+
+# BUILD PBICYC
+cyclist_counts = (
+    pb[pb["PBPTYPE"] == 6]
+    .groupby(["YEAR", "ST_CASE"])
+    .size()
+    .reset_index(name="PBICYC")
+)
+print("Crashes with cyclists:", len(cyclist_counts))
+
+df = pd.merge(df, cyclist_counts, on=["YEAR", "ST_CASE"], how="left")
+df["PBICYC"] = df["PBICYC"].fillna(0).astype(int)
+print("Rows with PBICYC > 0:", (df["PBICYC"] > 0).sum())
+
+# CLEAN COORDINATES
+df = df[
+    (df["LATITUDE"].notna()) & (df["LONGITUD"].notna()) &
+    (df["LATITUDE"] != 0)    & (df["LONGITUD"] != 0)
+]
+continental = ((df["LONGITUD"] >= -130) & (df["LONGITUD"] <= -65) &
+               (df["LATITUDE"] >= 23)   & (df["LATITUDE"] <= 50))
+alaska      = ((df["LONGITUD"] >= -180) & (df["LONGITUD"] <= -129) &
+               (df["LATITUDE"] >= 50)   & (df["LATITUDE"] <= 73))
+hawaii      = ((df["LONGITUD"] >= -162) & (df["LONGITUD"] <= -153) &
+               (df["LATITUDE"] >= 17)   & (df["LATITUDE"] <= 23))
+df = df[continental | alaska | hawaii]
+
+k = 6378137
+df["x"] = df["LONGITUD"] * (k * math.pi / 180)
+df["y"] = np.log(np.tan((90 + df["LATITUDE"]) * math.pi / 360)) * k
+
+df["STATE_NAME"] = df["STATE"].map(STATE_CODES).fillna("Unknown")
+df["YEAR_STR"]   = df["YEAR"].astype(str)
+df["color"]      = np.where(df["DRUNK_DR"] > 0, "red", "orange")
+df["HOUR_STR"]   = df["HOUR"].apply(
+    lambda h: f"{int(h):02d}:00" if pd.notna(h) and 0 <= h <= 23 else "Unknown"
+)
+if "PEDS" not in df.columns: df["PEDS"] = 0
+df["PEDS"] = pd.to_numeric(df["PEDS"], errors="coerce").fillna(0).astype(int)
+
+states = ["All"] + sorted(df["STATE_NAME"].unique().tolist())
+years  = sorted(df["YEAR_STR"].unique().tolist(), reverse=True)
+most_recent_year = years[0] if years else "2023"
+
+source = ColumnDataSource(data=dict(
+    x=[], y=[], color=[],
+    STATE_NAME=[], MONTH=[], DAY=[], YEAR=[], HOUR_STR=[],
+    FATALS=[], DRUNK_DR=[], PEDS=[], PBICYC=[]
+))
+
+usa_x_min = -130 * (k * math.pi / 180)
+usa_x_max =  -65 * (k * math.pi / 180)
+usa_y_min = math.log(math.tan((90 + 23) * math.pi / 360)) * k
+usa_y_max = math.log(math.tan((90 + 50) * math.pi / 360)) * k
+
+p = figure(
+    x_axis_type="mercator", y_axis_type="mercator",
+    x_range=(usa_x_min, usa_x_max), y_range=(usa_y_min, usa_y_max),
+    height=650, sizing_mode="stretch_width",
+    tools="pan,wheel_zoom,box_zoom,reset", active_scroll="wheel_zoom"
+)
+p.add_tile(WMTSTileSource(url="https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"))
+points = p.scatter(x="x", y="y", size=6, fill_color="color", line_color=None, fill_alpha=0.7, source=source)
+hover = HoverTool(renderers=[points], tooltips=[
+    ("State", "@STATE_NAME"), ("Date", "@MONTH/@DAY/@YEAR @HOUR_STR"),
+    ("Fatalities", "@FATALS"), ("Drunk Drivers", "@DRUNK_DR"),
+    ("Pedestrians", "@PEDS"), ("Cyclists", "@PBICYC"),
+])
+p.add_tools(hover)
+p.axis.visible = False
+p.grid.visible = False
+p.background_fill_color = "#1a1a1a"
+p.border_fill_color = "#1a1a1a"
+p.outline_line_color = None
+p.title.text = "FARS Fatal Accident Visualization"
+p.title.text_color = "#e0e0e0"
+p.title.text_font_size = "15pt"
+p.title.text_font = "Georgia, serif"
+p.title.align = "center"
+
+W = 190
+select_state = Select(title="State",         value="All",            options=states,                                                width=W)
+select_year  = Select(title="Year",          value=most_recent_year, options=years,                                                 width=W)
+select_ped   = Select(title="Pedestrian",    value="All",            options=["All", "Pedestrian Involved", "No Pedestrian"],       width=W)
+select_bike  = Select(title="Cyclist",       value="All",            options=["All", "Cyclist Involved", "No Cyclist"],             width=W)
+select_drunk = Select(title="Drunk Drivers", value="All",            options=["All", "Drunk Drivers Involved", "No Drunk Drivers"], width=W)
+hour_slider  = RangeSlider(start=0, end=23, value=(0, 23), step=1, title="Hour Range")
+
+def update_data(attr, old, new):
+    s_state = select_state.value
+    s_year  = select_year.value
+    s_ped   = select_ped.value
+    s_bike  = select_bike.value
+    s_drunk = select_drunk.value
+    h_min, h_max = hour_slider.value
+
+    temp_df = df.copy()
+
+    if s_state != "All":
+        temp_df = temp_df[temp_df["STATE_NAME"] == s_state]
+    temp_df = temp_df[temp_df["YEAR_STR"] == s_year]
+    temp_df = temp_df[(temp_df["HOUR"].notna()) & (temp_df["HOUR"] >= h_min) & (temp_df["HOUR"] <= h_max)]
+
+    if s_drunk == "Drunk Drivers Involved":
+        temp_df = temp_df[temp_df["DRUNK_DR"] > 0]
+    elif s_drunk == "No Drunk Drivers":
+        temp_df = temp_df[temp_df["DRUNK_DR"] == 0]
+
+    if s_ped == "Pedestrian Involved":
+        temp_df = temp_df[temp_df["PEDS"] > 0]
+    elif s_ped == "No Pedestrian":
+        temp_df = temp_df[temp_df["PEDS"] == 0]
+
+    if s_bike == "Cyclist Involved":
+        temp_df = temp_df[temp_df["PBICYC"] > 0]
+    elif s_bike == "No Cyclist":
+        temp_df = temp_df[temp_df["PBICYC"] == 0]
+
+    print(f"Filter: year={s_year} bike={s_bike} -> {len(temp_df)} rows")
+
+    source.data = {
+        "x":          temp_df["x"].tolist(),
+        "y":          temp_df["y"].tolist(),
+        "color":      temp_df["color"].tolist(),
+        "STATE_NAME": temp_df["STATE_NAME"].tolist(),
+        "MONTH":      temp_df["MONTH"].tolist(),
+        "DAY":        temp_df["DAY"].tolist(),
+        "YEAR":       temp_df["YEAR"].tolist(),
+        "HOUR_STR":   temp_df["HOUR_STR"].tolist(),
+        "FATALS":     temp_df["FATALS"].tolist(),
+        "DRUNK_DR":   temp_df["DRUNK_DR"].tolist(),
+        "PEDS":       temp_df["PEDS"].tolist(),
+        "PBICYC":     temp_df["PBICYC"].tolist(),
+    }
+
+for widget in [select_state, select_year, select_ped, select_bike, select_drunk]:
+    widget.on_change("value", update_data)
+hour_slider.on_change("value_throttled", update_data)
+
+dark_css = Div(sizing_mode="stretch_width", text="""
+<style>
+body, .bk-root { background:#111 !important; }
+.bk-input { background:#1e1e1e !important; color:#e0e0e0 !important; border:1px solid #3a3a3a !important; border-radius:4px !important; }
+.bk-input:hover { border-color:#ffaa00 !important; }
+.bk-input-group label { color:#aaa !important; font-size:11px !important; }
+.noUi-connect { background:#ff4444 !important; }
+.noUi-handle { background:#ffaa00 !important; border:2px solid #ff4444 !important; border-radius:50% !important; }
+.noUi-base, .noUi-target { background:#333 !important; border:none !important; }
+</style>
+""")
+header = Div(sizing_mode="stretch_width", text="""
+<div style="background:linear-gradient(135deg,#1e1e1e,#2a2a2a); padding:14px 20px;border-radius:6px;margin-bottom:6px; border-left:4px solid #ff4444;font-family:Georgia,serif;">
+    <p style="color:#999;margin:0;font-size:12px;">
+        <span style="color:#ff0000;">&#9679;</span> Drunk Driver Involved &nbsp;&nbsp;
+        <span style="color:#ffa500;">&#9679;</span> Other Fatal Accident
+    </p>
+</div>
+""")
+
+filter_row = row(select_state, select_year, select_drunk, select_ped, select_bike, sizing_mode="stretch_width")
+layout = column(dark_css, header, filter_row, hour_slider, p, sizing_mode="stretch_width")
+update_data(None, None, None)
+curdoc().add_root(layout)
+curdoc().title = "FARS Map"

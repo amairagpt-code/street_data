@@ -1,13 +1,12 @@
-*.parquet
-venv/
-__pycache__/
-*.pyc
-.aws/
-.ssh/
+*.html
+.ipynb_checkpoints/
+
+# added by cleanup
 *.pem
-.bash_history
-.cache/
-.local/
-snap/
-nginx-default.bak
+*.parquet
+.env
 .git-credentials
+_server_snapshot/
+__pycache__/
+.claude/
+.DS_Store
