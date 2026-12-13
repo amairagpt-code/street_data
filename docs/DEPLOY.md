@@ -26,15 +26,21 @@ Edit ONLY files in here. Nothing else on the Mac is part of the site.
 4. scripts/deploy.sh    (asks "yes", backs up live files, restarts, health check)
 5. Broken? scripts/rollback.sh
 
-## One-time setup (do these once)
-1. mkdir -p ~/.ssh && mv ~/Documents/myquestprojectkey.pem ~/.ssh/ && chmod 400 ~/.ssh/myquestprojectkey.pem
-2. scripts/pull_live.sh  then  diff _server_snapshot/app.py app.py
-   The server file is the truth. Copy it over app.py (after reviewing), commit it as the new baseline.
-3. Put the Maps key in the service env only. Remove it from app.py. Restrict it by referrer in Google Cloud.
-4. git fetch; reconcile with origin/main (2 remote commits you do not have). Do not force push.
-5. Rebase feature/stats-tab onto the new baseline before merging.
+## Setup status (done 2026-12-12)
+- SSH key lives in ~/.ssh (chmod 400). DONE
+- Mac repo baseline = live server code (app.py, build_cache.py identical). DONE
+- Mac, GitHub origin/main and the server all at the same commit. DONE
+- Old Mac history (47 commits, includes data files) is kept OFF GitHub:
+  local branch `mac-history-backup` plus ~/Documents/mac-history-backup.bundle. Do not push it.
+- First no-op deploy through scripts/deploy.sh: active, HTTP 200. DONE
 
-## Not verified yet
-- scripts were syntax-checked only, never run (the cloud sandbox could not reach the server).
-- staging.sh assumes /home/ubuntu/venv/bin/bokeh and the app URL path /app. Check on first run.
-- deploy.sh health check assumes the app is on localhost:5006. Check nginx/service config.
+## Still open
+1. Restrict the Google Maps key by HTTP referrer in Google Cloud (it is in old GitHub history).
+2. Test scripts/rollback.sh once, on purpose, while the site is quiet.
+3. The server's /home/ubuntu is itself a git repo. NEVER commit or pull there. Flow is Mac -> GitHub -> deploy.sh.
+4. app.py defines SAT_URL / STREET_URL / TILE_OPTIONS twice (harmless). Delete one copy on your next edit.
+5. app.py still hardcodes /home/ubuntu/fars_cache.parquet. Only the Maps key comes from the environment.
+
+## Verified vs not
+- Verified by running: pull_live.sh, staging.sh (start, stop), deploy.sh (no-op).
+- Not run yet: rollback.sh, deploy.sh with a real change, build_cache.py from this folder.
