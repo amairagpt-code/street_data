@@ -150,6 +150,7 @@ df["PEDS"] = pd.to_numeric(df["PEDS"], errors="coerce").fillna(0).astype(int)
 
 print("Final rows:", len(df))
 print("Columns:", df.columns.tolist())
-df.to_parquet("/home/ubuntu/fars_cache.parquet", index=False)
+# Writes to a NEW file. Production reads fars_cache.parquet; swap only after verifying.
+df.to_parquet("/home/ubuntu/fars_cache_new.parquet", index=False)
 print("Cache saved!") 
 
