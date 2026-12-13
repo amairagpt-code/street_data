@@ -1,0 +1,141 @@
+"""Smoke tests for the Stats tab UI (bokeh only, synthetic crashes, no parquet)."""
+import csv
+import io
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+bokeh = pytest.importorskip("bokeh")
+from bokeh.events import ButtonClick  # noqa: E402
+from bokeh.models import Button, Div, RangeSlider, Select, TextInput  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import county_stats as cs  # noqa: E402
+import stats_tab  # noqa: E402
+
+STATE_CODES = {6: "California", 9: "Connecticut", 48: "Texas", 36: "New York"}
+
+
+def synthetic_cache(seed=0):
+    data = cs.load_county_data()
+    pop = data["pop"]
+    rng = np.random.default_rng(seed)
+    st = data["meta"].set_index("FIPS").STATE_FIPS.astype(int)
+    rows = []
+    for y in (2020, 2021):
+        lam = 1.2e-4 * pop[f"POP{y}"] * np.where(st < 30, 1.6, 0.7)
+        n = rng.poisson(lam.values)
+        f = np.repeat(pop.index.values, n)
+        rows.append(pd.DataFrame({"STATE": [float(x[:2]) for x in f],
+                                  "COUNTY": [float(x[2:]) for x in f], "YEAR": y}))
+    df = pd.concat(rows, ignore_index=True)
+    df["ST_CASE"] = np.arange(len(df))
+    df["STATE_NAME"] = df.STATE.astype(int).map(STATE_CODES).fillna("Other")
+    df["HOUR"] = rng.integers(0, 24, len(df))
+    return df
+
+
+def make_filter(df):
+    """Same signature as app.filter_df; only year and state matter here."""
+    def filter_df(year_str, state_val, drunk_val, ped_val, bike_val, h_min, h_max, age_val="All"):
+        years = stats_tab._years_from_label(year_str)
+        t = df[df.YEAR.isin(years)]
+        if state_val != "All":
+            t = t[t.STATE_NAME == state_val]
+        return t[(t.HOUR >= h_min) & (t.HOUR <= h_max)]
+    return filter_df
+
+
+def widgets():
+    return dict(year=Select(value="2020", options=["2020", "2021", "2020-2021"]),
+                state=Select(value="All", options=["All"] + list(STATE_CODES.values())),
+                drunk=Select(value="All", options=["All"]), ped=Select(value="All", options=["All"]),
+                bike=Select(value="All", options=["All"]), age=Select(value="All", options=["All"]),
+                hour=RangeSlider(start=0, end=23, value=(0, 23), step=1))
+
+
+def find(layout, typ, label=None):
+    found = [m for m in layout.select({"type": typ}) if label is None or getattr(m, "label", None) == label]
+    assert found, (typ, label)
+    return found[0]
+
+
+def click(btn):
+    btn._trigger_event(ButtonClick(btn))
+
+
+def all_text(layout):
+    return " ".join(d.text for d in layout.select({"type": Div}))
+
+
+@pytest.fixture(scope="module")
+def cache():
+    return synthetic_cache()
+
+
+def test_runs_and_builds_csv(cache):
+    w = widgets()
+    lay = stats_tab.build_stats_tab(cache, make_filter(cache), w, STATE_CODES)
+    run, dl = find(lay, Button, "Run test"), find(lay, Button, "Download results CSV")
+    assert dl.disabled
+    click(run)
+    text = all_text(lay)
+    assert "Moran&#x27;s I" in text or "Moran's I" in text
+    assert "Pseudo p-value" in text and "Tests run this session" in text
+    assert not dl.disabled
+    src = [m for m in lay.references() if getattr(m, "data", None) is not None and "csv" in m.data][0]
+    body = src.data["csv"][0]
+    kv = dict(r for r in csv.reader(io.StringIO(body.split("\r\n\r\n")[0])) if len(r) == 2)
+    assert kv["seed"] == "12345" and kv["permutations"] == "999"
+    assert kv["filter_year_range"] == "2020" and kv["test"] == "Global Moran's I"
+    assert float(kv["statistic_I"]) > 0 and kv["tests_run_this_session"] == "1"
+    assert "—" not in body and "—" not in text
+
+
+def test_same_seed_same_result_and_counter(cache):
+    w = widgets()
+    lay = stats_tab.build_stats_tab(cache, make_filter(cache), w, STATE_CODES)
+    run = find(lay, Button, "Run test")
+    src = [m for m in lay.references() if getattr(m, "data", None) is not None and "csv" in m.data][0]
+    get = lambda: dict(r for r in csv.reader(io.StringIO(src.data["csv"][0].split("\r\n\r\n")[0])) if len(r) == 2)
+    click(run); a = get()
+    click(run); b = get()
+    assert (a["statistic_I"], a["p_pseudo"], a["z_permutation"]) == (b["statistic_I"], b["p_pseudo"], b["z_permutation"])
+    assert b["tests_run_this_session"] == "2"
+    find(lay, TextInput).value = "999"
+    click(run); c = get()
+    assert c["statistic_I"] == a["statistic_I"] and c["seed"] == "999"
+
+
+def test_tiny_selection_refused(cache):
+    w = widgets()
+    lay = stats_tab.build_stats_tab(cache, make_filter(cache), w, STATE_CODES)
+    w["hour"].value = (3, 3)
+    w["state"].value = "Connecticut"
+    click(find(lay, Button, "Run test"))
+    text = all_text(lay)
+    assert "Not run." in text and "Selection too small" in text
+    assert "Pseudo p-value" not in text
+    assert find(lay, Button, "Download results CSV").disabled
+    assert "Refused (too small): 1" in text
+
+
+def test_bad_seed_refused(cache):
+    lay = stats_tab.build_stats_tab(cache, make_filter(cache), widgets(), STATE_CODES)
+    find(lay, TextInput).value = "abc"
+    click(find(lay, Button, "Run test"))
+    assert "seed must be a whole number" in all_text(lay)
+
+
+def test_without_county_column_shows_message(cache):
+    lay = stats_tab.build_stats_tab(cache.drop(columns=["COUNTY"]), make_filter(cache), widgets(), STATE_CODES)
+    assert "County data is not available" in all_text(lay)
+    assert not [b for b in lay.select({"type": Button})]
+
+
+def test_years_from_label():
+    assert stats_tab._years_from_label("2020-2024") == [2020, 2021, 2022, 2023, 2024]
+    assert stats_tab._years_from_label("2001") == [2001]
