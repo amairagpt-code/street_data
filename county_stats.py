@@ -210,3 +210,208 @@ def reconciliation_caveat_lines(summary):
     if ct_years:
         lines.append(f"Connecticut counties use no population for {ct_years}, matching the excluded crashes.")
     return lines
+
+
+# ======================================================================
+# Moran's I on empirical-Bayes-smoothed county rates (numpy only)
+# ======================================================================
+
+# Refusal thresholds: below these the test is not run and no number is shown.
+MIN_COUNTIES_WITH_CRASH = 30
+MIN_CRASHES_SELECTED = 100
+DEFAULT_PERMUTATIONS = 999
+DEFAULT_SEED = 12345
+RATE_SCALE = 100_000  # rates are per 100,000 person-years
+
+
+def eb_smooth(counts, exposure):
+    """Global empirical Bayes rate smoothing (Marshall 1991).
+
+    Same estimator as esda.smoothing.Empirical_Bayes. Returns (smoothed rates,
+    info dict). Rates are per person-year; multiply by RATE_SCALE for display.
+    """
+    y = np.asarray(counts, dtype=float)
+    n = np.asarray(exposure, dtype=float)
+    if y.shape != n.shape or y.ndim != 1:
+        raise ValueError("counts and exposure must be 1-D and the same length")
+    if len(y) == 0 or np.any(~np.isfinite(y)) or np.any(~np.isfinite(n)):
+        raise ValueError("counts and exposure must be finite and non-empty")
+    if np.any(n <= 0):
+        raise ValueError("exposure must be positive (drop zero-population units first)")
+    if np.any(y < 0):
+        raise ValueError("counts must be non-negative")
+    m = y.sum() / n.sum()                       # global mean rate
+    r = y / n                                   # raw rates
+    var_between = (n * (r - m) ** 2).sum() / n.sum() - m / n.mean()
+    var_between = max(var_between, 0.0)         # negative estimate -> no extra variance
+    shrink = var_between / (var_between + m / n) if (var_between + m) > 0 else np.zeros_like(n)
+    eb = shrink * r + (1.0 - shrink) * m
+    return eb, {"global_rate": m, "between_variance": var_between}
+
+
+class Weights:
+    """Row-standardized queen weights over a fixed unit order, numpy only."""
+
+    def __init__(self, ids, adj):
+        self.ids = list(ids)
+        pos = {u: i for i, u in enumerate(self.ids)}
+        rows, cols = [], []
+        for i, u in enumerate(self.ids):
+            for v in adj.get(u, []):
+                j = pos.get(v)
+                if j is not None:
+                    rows.append(i); cols.append(j)
+        self.n = len(self.ids)
+        self.rows = np.asarray(rows, dtype=np.int64)
+        self.cols = np.asarray(cols, dtype=np.int64)
+        self.cardinality = np.bincount(self.rows, minlength=self.n)
+        with np.errstate(divide="ignore"):
+            self.w = 1.0 / self.cardinality[self.rows]  # row standardization
+
+    def islands(self):
+        return [self.ids[i] for i in np.flatnonzero(self.cardinality == 0)]
+
+    def lag(self, x):
+        x = np.asarray(x, dtype=float)
+        return np.bincount(self.rows, weights=self.w * x[self.cols], minlength=self.n)
+
+    def s0(self):
+        return float(self.w.sum())
+
+
+def _moran_stat(z, w, zz):
+    return (w.n / w.s0()) * float(z @ w.lag(z)) / zz
+
+
+def moran(values, w, permutations=DEFAULT_PERMUTATIONS, seed=DEFAULT_SEED):
+    """Global Moran's I with a permutation test (full random relabelling).
+
+    p is (count_extreme + 1) / (permutations + 1), where count_extreme is the
+    number of permuted I at least as extreme as observed, in the direction of
+    the observed value (folded at the median, as esda does). z is
+    (I - mean(sims)) / sd(sims).
+    """
+    x = np.asarray(values, dtype=float)
+    if len(x) != w.n:
+        raise ValueError("values and weights differ in length")
+    if w.n < 3:
+        raise ValueError("need at least 3 units")
+    if np.any(~np.isfinite(x)):
+        raise ValueError("values contain NaN or infinity")
+    if w.islands():
+        raise ValueError("weights contain islands; drop them first")
+    z = x - x.mean()
+    zz = float(z @ z)
+    if zz == 0:
+        raise ValueError("all values are identical; Moran's I is undefined")
+    I = _moran_stat(z, w, zz)
+    rng = np.random.default_rng(seed)
+    sims = np.empty(permutations)
+    for k in range(permutations):
+        sims[k] = _moran_stat(rng.permutation(z), w, zz)
+    larger = int((sims >= I).sum())
+    if permutations - larger < larger:
+        larger = permutations - larger
+    sd = sims.std()
+    return {
+        "I": I,
+        "EI": -1.0 / (w.n - 1),
+        "p_sim": (larger + 1.0) / (permutations + 1.0),
+        "count_extreme": larger,
+        "z_sim": (I - sims.mean()) / sd if sd > 0 else float("nan"),
+        "sims_mean": float(sims.mean()),
+        "sims_sd": float(sd),
+        "permutations": permutations,
+        "seed": seed,
+        "n": w.n,
+    }
+
+
+def run_moran_test(selected, data, years, ct_years=(), state_fips=None,
+                   permutations=DEFAULT_PERMUTATIONS, seed=DEFAULT_SEED):
+    """Full pipeline on a filtered crash DataFrame (STATE, COUNTY, YEAR columns).
+
+    Returns a dict. If the selection is too small or the test is undefined,
+    result["refused"] is a message and no statistic is returned.
+    """
+    meta = data["meta"]
+    out = {"refused": None, "years": sorted(set(int(y) for y in years)),
+           "state_fips": state_fips, "permutations": permutations, "seed": seed,
+           "weights": "queen contiguity, row-standardized",
+           "smoothing": "global empirical Bayes (Marshall)",
+           "rate_unit": "crashes per 100,000 person-years (average annual rate)"}
+    n_selected = int(len(selected))
+    out["crashes_selected"] = n_selected
+
+    # 1. assign crashes to units
+    a = assign_units(selected, data, ct_years) if n_selected else pd.DataFrame(
+        {"UNIT": pd.Series([], dtype=object), "CATEGORY": pd.Series([], dtype=object)})
+    out["drop_by_category"] = {c: int(k) for c, k in a.CATEGORY.value_counts().items()
+                               if CATEGORIES[c][0] == "drop"}
+    assigned = a.UNIT.dropna()
+
+    # 2. candidate units: all units, or one state's
+    units = meta.FIPS if state_fips is None else meta.FIPS[meta.STATE_FIPS == state_fips]
+    units = pd.Index(units)
+    if state_fips is not None:
+        out_of_state = int((~assigned.isin(units)).sum())
+        if out_of_state:
+            out["drop_by_category"]["outside_selected_state"] = out_of_state
+        assigned = assigned[assigned.isin(units)]
+    counts = assigned.value_counts().reindex(units, fill_value=0).astype(float)
+    out["crashes_assigned"] = int(counts.sum())
+
+    expo = exposure(data, out["years"], ct_years).reindex(units)
+    dropped_units = {}
+    zero_pop = expo.index[~(expo > 0)]
+    if len(zero_pop):
+        dropped_units["no population for selected years"] = list(zero_pop)
+    keep = expo.index[expo > 0]
+
+    # 3. drop islands, repeatedly (dropping a unit can isolate a neighbor)
+    islands_all = []
+    while True:
+        w = Weights(keep, data["adj"])
+        isl = w.islands()
+        if not isl:
+            break
+        islands_all += isl
+        keep = keep.difference(isl)
+        if len(keep) == 0:
+            break
+    if islands_all:
+        dropped_units["no neighbors (island)"] = sorted(islands_all)
+    island_crashes = int(counts.reindex(islands_all).sum()) if islands_all else 0
+    out["crashes_in_dropped_units"] = int(counts.reindex(zero_pop).sum()) + island_crashes
+    out["dropped_units"] = dropped_units
+    out["n_units_dropped"] = sum(len(v) for v in dropped_units.values())
+
+    counts, expo = counts.reindex(keep), expo.reindex(keep)
+    out["n_units"] = int(len(keep))
+    out["n_units_with_crash"] = int((counts > 0).sum())
+    out["crashes_used"] = int(counts.sum())
+
+    # 4. refusals
+    if n_selected < MIN_CRASHES_SELECTED:
+        out["refused"] = (f"Selection too small: {n_selected:,} crashes selected; "
+                          f"at least {MIN_CRASHES_SELECTED} are required.")
+        return out
+    if out["n_units_with_crash"] < MIN_COUNTIES_WITH_CRASH:
+        out["refused"] = (f"Selection too small: {out['n_units_with_crash']} counties have at least one "
+                          f"crash; at least {MIN_COUNTIES_WITH_CRASH} are required.")
+        return out
+
+    eb, info = eb_smooth(counts.values, expo.values)
+    out.update(info)
+    if np.allclose(eb, eb[0]):
+        out["refused"] = ("Smoothed rates are identical in every county (no variation between "
+                          "counties beyond chance), so Moran's I is undefined.")
+        return out
+
+    w = Weights(keep, data["adj"])
+    res = moran(eb * RATE_SCALE, w, permutations=permutations, seed=seed)
+    out.update(res)
+    out["scatter"] = pd.DataFrame({"FIPS": keep, "rate": eb * RATE_SCALE,
+                                   "lag": w.lag(eb * RATE_SCALE),
+                                   "crashes": counts.values, "person_years": expo.values})
+    return out
