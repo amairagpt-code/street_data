@@ -18,99 +18,132 @@ STATE_CODES = {
     54:'West Virginia',55:'Wisconsin',56:'Wyoming'
 }                                                                              
                                                                                
-def assign_color(row):
-    if row["DRUNK_DR"] > 0:   return "#ff4444"                                  
-    elif row["PBICYC"] > 0:   return "#00d4ff"
-    elif row["PEDS"] > 0:     return "#ffd700"                                                                                                                  
-    else:                      return "#ff8c00"                                
-                                                                               
-S3_BASE_PATH = "farsincidents/tempdata/"  
-fs = s3fs.S3FileSystem()                                                                                                                        
+S3_BASE_PATH = "farsincidents/tempdata/"
+fs = s3fs.S3FileSystem()
 k = 6378137
 
 ACC_COLS = ['ST_CASE','YEAR','STATE','MONTH','DAY','HOUR','LATITUDE','LONGITUD','FATALS','PEDS']
-accident_files = list({f.lower(): f for f in (
-    fs.glob(S3_BASE_PATH + "FARS*NationalCSV/*[Aa][Cc][Cc][Ii][Dd][Ee][Nn][Tt].csv") +
-    fs.glob(S3_BASE_PATH + "FARS*NationalCSV/*[Aa][Cc][Cc][Ii][Dd][Ee][Nn][Tt].CSV")
-)}.values())
-dfs = []
+VEH_COLS = ['ST_CASE','DR_DRINK']
+PER_COLS = ['ST_CASE','PER_TYP','AGE']
+
+# Memory: process ONE year at a time and read only the needed columns. The
+# output (rows, row order, columns, column order, dtypes, values) is meant to
+# be identical to the previous all-years-at-once version; see
+# scripts/compare_cache.py for the check.
+
+def find_files(name):
+    """Same glob and de-duplication as before, so file (and row) order is unchanged."""
+    pat = "".join(f"[{c.upper()}{c.lower()}]" for c in name)
+    return list({f.lower(): f for f in (
+        fs.glob(S3_BASE_PATH + f"FARS*NationalCSV/*{pat}.csv") +
+        fs.glob(S3_BASE_PATH + f"FARS*NationalCSV/*{pat}.CSV")
+    )}.values())
+
+def folder_year(f):
+    m = re.search(r"FARS(\d{4})NationalCSV", f, re.IGNORECASE)
+    if not m:
+        raise SystemExit(f"ABORT: cannot read year from path {f}")
+    return int(m.group(1))
+
+def by_year(files, kind):
+    out = {}
+    for f in files:
+        y = folder_year(f)
+        if y in out:
+            raise SystemExit(f"ABORT: two {kind} files for {y}: {out[y]} and {f}")
+        out[y] = f
+    return out
+
+accident_files = find_files("accident")
+vehicle_by_year = by_year(find_files("vehicle"), "vehicle")
+person_by_year = by_year(find_files("person"), "person")
+by_year(accident_files, "accident")  # same duplicate check
+
+AGE_GROUPS = [("HAS_CHILD", 0, 15), ("HAS_YOUTH", 16, 20), ("HAS_ADULT", 21, 59), ("HAS_OLDER", 60, 120)]
+
+def build_year(acc_file):
+    yr = folder_year(acc_file)
+    print("Reading accident:", acc_file)
+    a = pd.read_csv(f"s3://{acc_file}", encoding="latin1", low_memory=False,
+                    usecols=lambda c: c.upper() in ACC_COLS)
+    a.columns = a.columns.str.upper()
+    if a.columns.duplicated().any():
+        raise SystemExit(f"ABORT: duplicate columns after upper-casing in {acc_file}")
+    a = a[[c for c in ACC_COLS if c in a.columns]]
+    acc_cols = list(a.columns)
+    # Per-year merging equals the old global merge only if every crash's YEAR
+    # matches its folder year (vehicle/person YEAR comes from the folder).
+    if "YEAR" in a.columns and (a["YEAR"] != yr).any():
+        raise SystemExit(f"ABORT: YEAR values in {acc_file} differ from folder year {yr}")
+
+    veh_file = vehicle_by_year.get(yr)
+    if veh_file:
+        v = pd.read_csv(f"s3://{veh_file}", encoding="latin1", low_memory=False,
+                        usecols=lambda c: c in VEH_COLS)
+        v["YEAR"] = yr
+        drunk_counts = v[v["DR_DRINK"]==1].groupby(["YEAR","ST_CASE"]).size().reset_index(name="DRUNK_DR")
+        del v
+        a = pd.merge(a, drunk_counts, on=["YEAR","ST_CASE"], how="left")
+    else:
+        a["DRUNK_DR"] = np.nan
+    a["DRUNK_DR"] = a["DRUNK_DR"].fillna(0).astype(int)
+
+    per_file = person_by_year.get(yr)
+    if per_file:
+        print("Reading person:", per_file)
+        per = pd.read_csv(f"s3://{per_file}", encoding="latin1", low_memory=False,
+                          usecols=lambda c: c in PER_COLS)
+        per["YEAR"] = yr
+    else:
+        per = pd.DataFrame({"ST_CASE": pd.Series(dtype="int64"), "PER_TYP": pd.Series(dtype="int64"),
+                            "AGE": pd.Series(dtype="int64"), "YEAR": pd.Series(dtype="int64")})
+
+    # cyclists
+    cyclist_counts = per[per["PER_TYP"]==6].groupby(["YEAR","ST_CASE"]).size().reset_index(name="PBICYC")
+    a = pd.merge(a, cyclist_counts, on=["YEAR","ST_CASE"], how="left")
+    a["PBICYC"] = a["PBICYC"].fillna(0).astype(int)
+
+    # age groups -- flag if ANY person in crash belongs to each group
+    # unknown/invalid ages are 998, 999 -- exclude
+    per_age = per[per["AGE"] < 998].copy()
+    del per
+    for col, lo, hi in AGE_GROUPS:
+        grp = per_age[(per_age["AGE"] >= lo) & (per_age["AGE"] <= hi)]
+        flags = grp.groupby(["YEAR","ST_CASE"]).size().reset_index(name=col)
+        flags[col] = 1
+        a = pd.merge(a, flags, on=["YEAR","ST_CASE"], how="left")
+    # KNOWN QUIRK kept for identical output: as before, only the LAST group
+    # (HAS_OLDER) is filled with 0 and cast to int; the others keep NaN.
+    a[col] = a[col].fillna(0).astype(int)
+
+    # coordinates
+    a = a[
+        (a["LATITUDE"].notna()) & (a["LONGITUD"].notna()) &
+        (a["LATITUDE"] != 0)    & (a["LONGITUD"] != 0)
+    ]
+    continental = ((a["LONGITUD"]>=-130)&(a["LONGITUD"]<=-65)&(a["LATITUDE"]>=23)&(a["LATITUDE"]<=50))
+    alaska      = ((a["LONGITUD"]>=-180)&(a["LONGITUD"]<=-129)&(a["LATITUDE"]>=50)&(a["LATITUDE"]<=73))
+    hawaii      = ((a["LONGITUD"]>=-162)&(a["LONGITUD"]<=-153)&(a["LATITUDE"]>=17)&(a["LATITUDE"]<=23))
+    return a[continental|alaska|hawaii], acc_cols
+
+frames, acc_col_lists = [], []
 for f in accident_files:
-    print("Reading accident:", f)
-    temp = pd.read_csv(f"s3://{f}", encoding="latin1", low_memory=False)
-    temp.columns = temp.columns.str.upper()
-    dfs.append(temp[[c for c in ACC_COLS if c in temp.columns]])
-df = pd.concat(dfs, ignore_index=True)
-vehicle_files = list({f.lower(): f for f in (
-    fs.glob(S3_BASE_PATH + "FARS*NationalCSV/*[Vv][Ee][Hh][Ii][Cc][Ll][Ee].csv") +
-    fs.glob(S3_BASE_PATH + "FARS*NationalCSV/*[Vv][Ee][Hh][Ii][Cc][Ll][Ee].CSV")
-)}.values())
-vdfs = []
-for f in vehicle_files:
-    match = re.search(r"FARS(\d{4})NationalCSV", f, re.IGNORECASE)
-    year = int(match.group(1)) if match else None
-    temp = pd.read_csv(f"s3://{f}", encoding="latin1", low_memory=False,
-                       usecols=lambda c: c in ['ST_CASE','DR_DRINK'])
-    temp["YEAR"] = year
-    vdfs.append(temp)
-veh = pd.concat(vdfs, ignore_index=True)
-drunk_counts = veh[veh["DR_DRINK"]==1].groupby(["YEAR","ST_CASE"]).size().reset_index(name="DRUNK_DR")
-del veh
-df = pd.merge(df, drunk_counts, on=["YEAR","ST_CASE"], how="left")
-df["DRUNK_DR"] = df["DRUNK_DR"].fillna(0).astype(int)
-del drunk_counts
-person_files = list({f.lower(): f for f in (                                                                                                    
-    fs.glob(S3_BASE_PATH + "FARS*NationalCSV/*[Pp][Ee][Rr][Ss][Oo][Nn].csv") +
-    fs.glob(S3_BASE_PATH + "FARS*NationalCSV/*[Pp][Ee][Rr][Ss][Oo][Nn].CSV")
-)}.values())
-pdfs = []
-for f in person_files:
-    match = re.search(r"FARS(\d{4})NationalCSV", f, re.IGNORECASE)
-    year = int(match.group(1)) if match else None
-    print("Reading person:", f)
-    temp = pd.read_csv(f"s3://{f}", encoding="latin1", low_memory=False,
-                       usecols=lambda c: c in ['ST_CASE','PER_TYP','AGE'])
-    temp["YEAR"] = year
-    pdfs.append(temp)
-per = pd.concat(pdfs, ignore_index=True)
-
-# cyclists
-cyclist_counts = per[per["PER_TYP"]==6].groupby(["YEAR","ST_CASE"]).size().reset_index(name="PBICYC")
-df = pd.merge(df, cyclist_counts, on=["YEAR","ST_CASE"], how="left")
-df["PBICYC"] = df["PBICYC"].fillna(0).astype(int)
-
-# age groups -- flag if ANY person in crash belongs to each group
-# unknown/invalid ages are 998, 999 -- exclude
-per_age = per[per["AGE"] < 998].copy()
-
-for col, lo, hi in [
-    ("HAS_CHILD",  0,  15),
-    ("HAS_YOUTH",  16, 20),
-    ("HAS_ADULT",  21, 59),
-    ("HAS_OLDER",  60, 120),
-]:
-    grp = per_age[(per_age["AGE"] >= lo) & (per_age["AGE"] <= hi)]
-    flags = grp.groupby(["YEAR","ST_CASE"]).size().reset_index(name=col)
-    flags[col] = 1
-    df = pd.merge(df, flags, on=["YEAR","ST_CASE"], how="left")
-df[col] = df[col].fillna(0).astype(int)
-
-del per
-
-# coordinates
-df = df[
-    (df["LATITUDE"].notna()) & (df["LONGITUD"].notna()) &
-    (df["LATITUDE"] != 0)    & (df["LONGITUD"] != 0)
-]
-continental = ((df["LONGITUD"]>=-130)&(df["LONGITUD"]<=-65)&(df["LATITUDE"]>=23)&(df["LATITUDE"]<=50))
-alaska      = ((df["LONGITUD"]>=-180)&(df["LONGITUD"]<=-129)&(df["LATITUDE"]>=50)&(df["LATITUDE"]<=73))
-hawaii      = ((df["LONGITUD"]>=-162)&(df["LONGITUD"]<=-153)&(df["LATITUDE"]>=17)&(df["LATITUDE"]<=23))
-df = df[continental|alaska|hawaii]
+    part, cols = build_year(f)
+    frames.append(part)
+    acc_col_lists.append(cols)
+df = pd.concat(frames, ignore_index=True)
+del frames
+# Column order exactly as the old global concat produced it.
+acc_order = list(pd.concat([pd.DataFrame(columns=c) for c in acc_col_lists]).columns)
+df = df[acc_order + ["DRUNK_DR", "PBICYC"] + [c for c, _, _ in AGE_GROUPS]]
 
 df["x"] = df["LONGITUD"] * (k * 3.141592653589793 / 180)
 df["y"] = np.log(np.tan((90 + df["LATITUDE"]) * 3.141592653589793 / 360)) * k
 df["STATE_NAME"] = df["STATE"].map(STATE_CODES).fillna("Unknown")
 df["YEAR_STR"]   = df["YEAR"].astype(str)
-df["color"]      = df.apply(assign_color, axis=1)
+# Same rule as the old row-wise assign_color, vectorized (the old apply was the memory peak).
+df["color"]      = np.select([df["DRUNK_DR"] > 0, df["PBICYC"] > 0, df["PEDS"] > 0],
+                             ["#ff4444", "#00d4ff", "#ffd700"], default="#ff8c00")
 df["HOUR_STR"]   = df["HOUR"].apply(lambda h: f"{int(h):02d}:00" if pd.notna(h) and 0<=h<=23 else "Unknown")
 if "PEDS" not in df.columns: df["PEDS"] = 0
 df["PEDS"] = pd.to_numeric(df["PEDS"], errors="coerce").fillna(0).astype(int)
