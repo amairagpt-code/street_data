@@ -143,4 +143,4 @@ def test_caveat_lines(data):
     text = " ".join(cs.reconciliation_caveat_lines(s))
     assert "8 (8.00%)" in text and "county not recorded 6" in text
     assert "planning-region years 2022 2" in text and "2 (2.00%) were recoded" in text
-    assert "—" not in text  # no em dashes
+    assert "\u2014" not in text  # no em dashes
