@@ -1,7 +1,6 @@
 import re                                                                                                                                                        
 import pandas as pd                                                                                                                                              
 import numpy as np
-import s3fs
                                        
 STATE_CODES = {                  
     1:'Alabama',2:'Alaska',4:'Arizona',5:'Arkansas',6:'California',    
@@ -19,7 +18,7 @@ STATE_CODES = {
 }                                                                              
                                                                                
 S3_BASE_PATH = "farsincidents/tempdata/"
-fs = s3fs.S3FileSystem()
+fs = None  # S3 connection, created in main() so this file can be imported by tests
 k = 6378137
 
 ACC_COLS = ['ST_CASE','YEAR','STATE','MONTH','DAY','HOUR','LATITUDE','LONGITUD','FATALS','PEDS']
@@ -54,10 +53,6 @@ def by_year(files, kind):
         out[y] = f
     return out
 
-accident_files = find_files("accident")
-vehicle_by_year = by_year(find_files("vehicle"), "vehicle")
-person_by_year = by_year(find_files("person"), "person")
-by_year(accident_files, "accident")  # same duplicate check
 
 AGE_GROUPS = [("HAS_CHILD", 0, 15), ("HAS_YOUTH", 16, 20), ("HAS_ADULT", 21, 59), ("HAS_OLDER", 60, 120)]
 
@@ -126,31 +121,43 @@ def build_year(acc_file):
     hawaii      = ((a["LONGITUD"]>=-162)&(a["LONGITUD"]<=-153)&(a["LATITUDE"]>=17)&(a["LATITUDE"]<=23))
     return a[continental|alaska|hawaii], acc_cols
 
-frames, acc_col_lists = [], []
-for f in accident_files:
-    part, cols = build_year(f)
-    frames.append(part)
-    acc_col_lists.append(cols)
-df = pd.concat(frames, ignore_index=True)
-del frames
-# Column order exactly as the old global concat produced it.
-acc_order = list(pd.concat([pd.DataFrame(columns=c) for c in acc_col_lists]).columns)
-df = df[acc_order + ["DRUNK_DR", "PBICYC"] + [c for c, _, _ in AGE_GROUPS]]
+def main():
+    global fs, vehicle_by_year, person_by_year
+    import s3fs
+    fs = s3fs.S3FileSystem()
+    accident_files = find_files("accident")
+    vehicle_by_year = by_year(find_files("vehicle"), "vehicle")
+    person_by_year = by_year(find_files("person"), "person")
+    by_year(accident_files, "accident")  # same duplicate check
 
-df["x"] = df["LONGITUD"] * (k * 3.141592653589793 / 180)
-df["y"] = np.log(np.tan((90 + df["LATITUDE"]) * 3.141592653589793 / 360)) * k
-df["STATE_NAME"] = df["STATE"].map(STATE_CODES).fillna("Unknown")
-df["YEAR_STR"]   = df["YEAR"].astype(str)
-# Same rule as the old row-wise assign_color, vectorized (the old apply was the memory peak).
-df["color"]      = np.select([df["DRUNK_DR"] > 0, df["PBICYC"] > 0, df["PEDS"] > 0],
-                             ["#ff4444", "#00d4ff", "#ffd700"], default="#ff8c00")
-df["HOUR_STR"]   = df["HOUR"].apply(lambda h: f"{int(h):02d}:00" if pd.notna(h) and 0<=h<=23 else "Unknown")
-if "PEDS" not in df.columns: df["PEDS"] = 0
-df["PEDS"] = pd.to_numeric(df["PEDS"], errors="coerce").fillna(0).astype(int)
+    frames, acc_col_lists = [], []
+    for f in accident_files:
+        part, cols = build_year(f)
+        frames.append(part)
+        acc_col_lists.append(cols)
+    df = pd.concat(frames, ignore_index=True)
+    del frames
+    # Column order exactly as the old global concat produced it.
+    acc_order = list(pd.concat([pd.DataFrame(columns=c) for c in acc_col_lists]).columns)
+    df = df[acc_order + ["DRUNK_DR", "PBICYC"] + [c for c, _, _ in AGE_GROUPS]]
 
-print("Final rows:", len(df))
-print("Columns:", df.columns.tolist())
-# Writes to a NEW file. Production reads fars_cache.parquet; swap only after verifying.
-df.to_parquet("/home/ubuntu/fars_cache_new.parquet", index=False)
-print("Cache saved!") 
+    df["x"] = df["LONGITUD"] * (k * 3.141592653589793 / 180)
+    df["y"] = np.log(np.tan((90 + df["LATITUDE"]) * 3.141592653589793 / 360)) * k
+    df["STATE_NAME"] = df["STATE"].map(STATE_CODES).fillna("Unknown")
+    df["YEAR_STR"]   = df["YEAR"].astype(str)
+    # Same rule as the old row-wise assign_color, vectorized (the old apply was the memory peak).
+    df["color"]      = np.select([df["DRUNK_DR"] > 0, df["PBICYC"] > 0, df["PEDS"] > 0],
+                                 ["#ff4444", "#00d4ff", "#ffd700"], default="#ff8c00")
+    df["HOUR_STR"]   = df["HOUR"].apply(lambda h: f"{int(h):02d}:00" if pd.notna(h) and 0<=h<=23 else "Unknown")
+    if "PEDS" not in df.columns: df["PEDS"] = 0
+    df["PEDS"] = pd.to_numeric(df["PEDS"], errors="coerce").fillna(0).astype(int)
 
+    print("Final rows:", len(df))
+    print("Columns:", df.columns.tolist())
+    # Writes to a NEW file. Production reads fars_cache.parquet; swap only after verifying.
+    df.to_parquet("/home/ubuntu/fars_cache_new.parquet", index=False)
+    print("Cache saved!")
+
+
+if __name__ == "__main__":
+    main()
