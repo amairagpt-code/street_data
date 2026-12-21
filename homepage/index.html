@@ -4,6 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>U.S. Fatal Crash Map, 2001–2024 | Crashes Heatmap</title>
+<script>
+// Keep local previews and staging traffic out of the production GA4 property.
+if (location.origin === 'https://crashesheatmap.org') {
+  window.dataLayer = window.dataLayer || [];
+  window.gtag = function () { window.dataLayer.push(arguments); };
+  gtag('set', {allow_google_signals: false, allow_ad_personalization_signals: false});
+  gtag('js', new Date());
+
+  const tag = document.createElement('script');
+  tag.async = true;
+  tag.src = 'https://www.googletagmanager.com/gtm.js?id=G-3RD7MMVLWW';
+  document.head.appendChild(tag);
+
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest('a[href="/app"]');
+    if (link) gtag('event', 'open_map', {link_id: link.id});
+  });
+}
+</script>
 <meta name="description" content="Explore U.S. fatal traffic crashes from 2001 to 2024 with NHTSA FARS data. Search by address, compare years and filter by state or time of day.">
 <meta name="theme-color" content="#09121e">
 <link rel="canonical" href="https://crashesheatmap.org/">
