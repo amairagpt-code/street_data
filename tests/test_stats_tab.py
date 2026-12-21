@@ -259,8 +259,8 @@ def test_caveats_rendered_in_tab(cache):
 
 
 def test_tab_text_has_no_em_dash(cache):
-    assert not any("—" in t for t in stats_tab.FIXED_CAVEATS)
+    assert not any("\u2014" in t for t in stats_tab.FIXED_CAVEATS)
     lay = stats_tab.build_stats_tab(cache, make_filter(cache), widgets(), STATE_CODES)
-    assert "—" not in all_text(lay) and "&mdash;" not in all_text(lay)
+    assert "\u2014" not in all_text(lay) and "&mdash;" not in all_text(lay)
     click(find(lay, Button, "Run test"))
-    assert "—" not in all_text(lay) and "&mdash;" not in all_text(lay)
+    assert "\u2014" not in all_text(lay) and "&mdash;" not in all_text(lay)

@@ -57,7 +57,9 @@ $SSH is a multi-word string and only works unquoted in bash. In zsh use:
 
 Cache swap procedure:
 1. Build to /home/ubuntu/fars_cache_new.parquet (never directly to the live file).
-2. Run scripts/compare_cache.py (live as reference, _new as candidate). It must pass.
+2. Compare, live as reference and _new as candidate:
+       python scripts/compare_cache.py /home/ubuntu/fars_cache.parquet /home/ubuntu/fars_cache_new.parquet --ignore-extra COUNTY
+   Do NOT continue the swap unless the exit status is 0 (check with: echo $?).
 3. If the file was built or edited on the Mac, copy it with rsync --inplace.
 4. Check sha256 on both ends; they must match.
 5. cp -p a timestamped backup of the live file (e.g. fars_cache.parquet.bak-YYYYMMDD-HHMMSS).
@@ -68,11 +70,12 @@ Cache swap procedure:
 
 ## Still open
 1. Google Maps key: rotate it and check billing. The GitHub history contains the old key.
-2. Test scripts/rollback.sh once, on purpose, while the site is quiet.
-3. The server's /home/ubuntu is itself a git repo. NEVER commit or pull there. Flow is Mac -> GitHub -> deploy.sh.
-4. app.py defines SAT_URL / STREET_URL / TILE_OPTIONS twice (harmless). Delete one copy on your next edit.
-5. Done: app.py reads the cache path from FARS_CACHE_PATH (default /home/ubuntu/fars_cache.parquet).
+2. The server's /home/ubuntu is itself a git repo. NEVER commit or pull there. Flow is Mac -> GitHub -> deploy.sh.
+3. app.py defines SAT_URL / STREET_URL / TILE_OPTIONS twice (harmless). Delete one copy on your next edit.
 
 ## Verified vs not
-- Verified by running: pull_live.sh, staging.sh (start, stop), deploy.sh (no-op).
-- Not run yet: rollback.sh, deploy.sh with a real change, build_cache.py from this folder.
+- Verified by running: pull_live.sh; deploy.sh no-op; deploy.sh with a real change (commit 799fe41,
+  service active, HTTP 200); rollback.sh, tested on purpose (works; it does not restore boundaries/,
+  which is harmless); the OLD staging.sh (start, stop); build_cache.py, the server copy.
+- Not run yet: the rewritten staging.sh (only passed bash -n, never run against the server);
+  build_cache.py from this folder.
