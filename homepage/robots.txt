@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://crashesheatmap.org/sitemap.xml

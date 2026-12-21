@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>U.S. Fatal Crash Map, 2001–2024 | Crashes Heatmap</title>
+<meta name="description" content="Explore U.S. fatal traffic crashes from 2001 to 2024 with NHTSA FARS data. Search by address, compare years and filter by state or time of day.">
+<meta name="theme-color" content="#09121e">
+<link rel="canonical" href="https://crashesheatmap.org/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Crashes Heatmap">
+<meta property="og:url" content="https://crashesheatmap.org/">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:type" content="image/png">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:title" content="U.S. Fatal Crash Map, 2001–2024 | Crashes Heatmap">
+<meta property="og:description" content="Explore U.S. fatal traffic crashes from 2001 to 2024 with NHTSA FARS data. Search by address, compare years and filter by state or time of day.">
+<meta property="og:image" content="https://crashesheatmap.org/share.png">
+<meta property="og:image:alt" content="Dots mark 35,968 fatal crashes across the contiguous United States in 2024. The dots form dense clusters in metropolitan areas.">
+<meta name="twitter:title" content="U.S. Fatal Crash Map, 2001–2024 | Crashes Heatmap">
+<meta name="twitter:description" content="Explore U.S. fatal traffic crashes from 2001 to 2024 with NHTSA FARS data. Search by address, compare years and filter by state or time of day.">
+<meta name="twitter:image" content="https://crashesheatmap.org/share.png">
+<meta name="twitter:image:alt" content="Dots mark 35,968 fatal crashes across the contiguous United States in 2024. The dots form dense clusters in metropolitan areas.">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebSite", "@id": "https://crashesheatmap.org/#website", "name": "Crashes Heatmap", "url": "https://crashesheatmap.org/", "creator": {"@type": "Person", "name": "Amaira Gupta", "image": "https://crashesheatmap.org/amaira-gupta.webp"}}, {"@type": "WebPage", "@id": "https://crashesheatmap.org/#page", "url": "https://crashesheatmap.org/", "name": "U.S. Fatal Crash Map, 2001–2024 | Crashes Heatmap", "description": "Explore U.S. fatal traffic crashes from 2001 to 2024 with NHTSA FARS data. Search by address, compare years and filter by state or time of day.", "inLanguage": "en-US", "isPartOf": {"@id": "https://crashesheatmap.org/#website"}, "mainEntity": {"@id": "https://crashesheatmap.org/#source"}, "primaryImageOfPage": {"@type": "ImageObject", "url": "https://crashesheatmap.org/crashes-2024-2000.webp", "width": 2000, "height": 1240}}, {"@type": "Dataset", "@id": "https://crashesheatmap.org/#source", "url": "https://crashesheatmap.org/#source", "name": "U.S. fatal crashes with mapped locations, 2001–2024", "description": "A geographic subset of NHTSA FARS data covering 821,002 fatal crashes and 898,736 reported fatalities. Includes 6,239 crashes without a valid hour that are excluded from the interactive Heatmap.", "temporalCoverage": "2001-01-01/2024-12-31", "spatialCoverage": {"@type": "Country", "name": "United States"}, "variableMeasured": ["Crash location", "Crash date", "Crash hour", "Reported fatalities"], "isBasedOn": {"@type": "Dataset", "name": "Fatality Analysis Reporting System (FARS)", "url": "https://www.nhtsa.gov/research-data/fatality-analysis-reporting-system-fars", "creator": {"@type": "Organization", "name": "National Highway Traffic Safety Administration"}}}]}</script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0a1521;color:#f6f7fa;--gold:#ffc276;--rule:#304052;font:16px/1.6 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif}
+.wrap{width:89%;max-width:1180px;margin:auto}
+header,footer,.brand,.go{display:flex;align-items:center;gap:12px}
+header,footer{padding:12px 0;font-size:14px}
+header,.hero,#about,.guide{border-bottom:1px solid var(--rule)}
+a{color:var(--gold);text-underline-offset:4px}
+a:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+header a,footer a,.go{display:inline-flex;align-items:center;min-height:44px}
+header a{color:inherit;text-decoration:none}
+header a:hover{text-decoration:underline}
+.brand{font-size:19px;font-weight:650;letter-spacing:-.6px;gap:8px;--accent:var(--gold)}
+.brand svg{width:26px}
+#byline{margin-left:12px;color:#c4cfdb;gap:4px}
+#header-data-source,footer a{margin-left:auto}
+h1,h2,h3,p,figure{margin:0}
+h1{font:inherit}
+.headline,h2,.letter h3{font:normal clamp(32px,3.3vw,44px)/1.1 Georgia,serif;letter-spacing:-.04em}
+p,.identity span,figcaption{color:#c1ceda}
+p+p{margin-top:15px}
+.hero,#about{display:grid;grid-template-columns:40% 60%;align-items:center;padding:clamp(44px,5vw,72px) 0}
+.label{display:block;font-size:15px;color:var(--gold)}
+.headline{display:block;font-size:clamp(37px,5.1vw,66px);margin:16px 0 22px;line-height:1.03}
+.hero p{max-width:22em;font-size:clamp(16px,1.4vw,19px)}
+.go{background:var(--gold);color:#101d2a;text-decoration:none;border-radius:8px;font-weight:600;padding:12px 18px;margin-top:24px}
+.go:hover{background:#ffcf97}
+figure{min-width:0;margin:0 -7% 0 -3%}
+.art{display:block;background:radial-gradient(ellipse,#18345180,transparent 70%)}
+.art:focus-visible{outline-offset:-4px}
+.art img{display:block;width:100%;height:auto;filter:drop-shadow(0 0 3px #ff982e70)}
+@media(hover:hover){.art:hover img{filter:brightness(1.1) drop-shadow(0 0 3px #ff982e70)}}
+figcaption{font-size:13px;line-height:1.45;text-align:center;max-width:68ch;padding:0 12px;margin:8px auto 0;text-wrap:pretty}
+figcaption strong{display:block;color:#fff;margin-bottom:5px;font-size:14px}
+#about{align-items:start;padding-block:48px}
+.identity img{width:102px;height:102px;object-fit:cover;object-position:50% 36%;border-radius:50%;display:block;margin-bottom:18px}
+.identity span{display:block;font-size:14px;margin-top:6px}
+.letter h3{font-size:clamp(28px,2.7vw,36px);margin-bottom:18px}
+.letter p{font-size:17px;color:#d5dce3}
+.guide,#source{padding:44px 0}
+.guide>div{display:grid;grid-template-columns:1fr 1fr;gap:26px 7%;margin-top:28px}
+.guide h3{font-size:18px;line-height:1.35;margin-bottom:8px}
+#source{max-width:76ch;margin:auto}
+#source h2{margin-bottom:20px}
+#source small{display:block;color:#b6c2cd;margin-top:18px}
+footer{border-top:1px solid var(--rule)}
+@media(max-width:720px){
+header{display:grid;grid-template-columns:1fr auto;gap:0;padding:10px 0 2px}
+.brand{font-size:16px;gap:5px}.brand svg{width:22px}
+#byline{grid-row:2;grid-column:1/3;margin:0;font-size:14px}
+#header-data-source{font-size:13px}
+.hero,#about,.guide>div{display:block}
+.hero{padding:30px 0 24px}.headline{font-size:clamp(36px,11.5vw,62px)}.hero p{max-width:32em}
+figure{margin:20px -5% 0}
+#about,.guide,#source{padding:32px 0}
+.identity{display:grid;grid-template-columns:76px 1fr;column-gap:14px;margin-bottom:22px}
+.identity img{width:76px;height:76px;grid-row:span 2;margin:0}
+.identity h2{font-size:28px;align-self:end}.identity span{font-size:13px;margin-top:2px}
+.letter p{font-size:16px}.guide article+article{margin-top:24px}
+footer{font-size:12px;gap:4px}}
+</style>
+</head>
+<body><div class="wrap">
+<header><div class="brand"><svg viewBox="0 0 30 30" fill="none" stroke="var(--accent)" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M3 24Q16 22 14 14T27 4M3 17Q9 16 8 10T15 2M15 28Q23 26 21 19T28 12"/></svg>Crashes Heatmap</div><a id="byline" href="#about">A project by <b>Amaira Gupta</b></a><a id="header-data-source" href="#source">Data source ↓</a></header><main><section class="hero"><div>
+<h1>
+  <span class="label">U.S. fatal crash map &nbsp; · &nbsp; 2001–2024</span>
+  <span class="headline">Start with a<br><em>road you know.</em></span>
+</h1>
+<p>Where have fatal crashes happened along a street you cross every day? Explore 24 years of U.S. crash records, one intersection at a time.</p>
+<a id="hero-explore-map" class="go" href="/app">Open the map</a></div>
+<figure><a id="hero-map-preview" class="art" href="/app" aria-label="Open the interactive U.S. fatal crash map"><img src="crashes-2024-1400.webp" srcset="crashes-2024-450.webp 450w, crashes-2024-800.webp 800w, crashes-2024-1400.webp 1400w, crashes-2024-2000.webp 2000w" sizes="(max-width:720px) 98vw, (max-width:1326px) 59vw, 779px" width="2000" height="1240" fetchpriority="high" alt="Dots mark 35,968 fatal crashes across the contiguous United States in 2024. The dots form dense clusters in metropolitan areas."></a><figcaption><strong>35,968 fatal crashes · Contiguous U.S. · 2024</strong></figcaption></figure></section>
+<section id="about"><div class="identity"><img src="amaira-gupta.webp" width="300" height="375" alt="Portrait of Amaira Gupta"><h2>Amaira Gupta</h2><span>Creator &amp; researcher<br>Sophomore at The Nueva School</span></div>
+<div class="letter"><h3>Why I built Crashes Heatmap</h3>
+<p>When a crash happens, we often ask what the driver did wrong. But how often do we ask whether the road itself could have been designed differently?</p>
+<p>I built Crashes Heatmap so people could look at the streets they use and see whether crashes keep happening in the same places.</p>
+<p>Imagine asking your city for a safer crossing on the walk to school. A map can’t tell you what caused a crash. But it can help you point to a particular intersection and ask the people who design that street to take a closer look.</p></div></section>
+<section class="guide"><h2>Try it on your street</h2><div><article><h3>Find a familiar intersection</h3>
+<p>Open the <a id="faq-open-map" href="/app">interactive crash map</a> and enter a street address or city in Search Location. The map will center on that location. To see all matching crashes in that area, choose the state and year range on the Heatmap tab. Select a dot to see the date, time and number of fatalities.</p></article>
+<article><h3>Look for a pattern over time</h3>
+<p>Open Year Comparison, choose a state and set a year for each map. Use the same filters on both sides. Or step through one year at a time in Playback.</p></article>
+<article><h3>Look at the time of day</h3><p>Open Charts to see how many crashes occurred at each hour. Back on the Heatmap, narrow the time range to see where those crashes happened.</p></article><article><h3>Does a cluster mean a road is more dangerous?</h3>
+<p>A cluster shows where more fatal crashes were recorded. A busy road can have more crashes simply because more people use it. Comparing risk requires traffic volume or another measure of travel.</p></article>
+</div></section>
+<section id="source"><h2>About the records</h2><div>
+<p>Crashes Heatmap uses publicly available data from the National Highway Traffic Safety Administration’s <a id="methodology-fars-source" href="https://www.nhtsa.gov/research-data/fatality-analysis-reporting-system-fars">Fatality Analysis Reporting System (FARS)</a>.</p>
+<p>This project uses a geographic subset of FARS. It includes records with coordinates inside the map’s bounds for the contiguous United States, Alaska and Hawaii. From 2001 through 2024, that adds up to <strong>821,002 fatal crashes</strong> and <strong>898,736 reported fatalities</strong>.</p>
+<p>In the nationwide view, the Heatmap shows a sample of up to 15,000 crash locations. Select a state to see every matching crash in that state. The summary counts all crashes that match your filters. The time filter excludes records without a valid crash hour.</p>
+<small>Project data files checked December 21, 2026.</small></div></section></main><footer><span>Crashes Heatmap</span><a id="footer-open-map" href="/app">Open interactive map →</a></footer></div></body></html>

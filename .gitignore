@@ -1,4 +1,5 @@
 *.html
+!/homepage/index.html
 .ipynb_checkpoints/
 
 # added by cleanup
