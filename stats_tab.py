@@ -80,6 +80,12 @@ FIXED_CAVEATS = [
     "significant by chance (multiple testing). The counter shows how many tests you have run.",
     "Rates are per 100,000 person-years from Census estimates, smoothed with empirical Bayes so small "
     "counties do not dominate. Counties with no land neighbor are excluded.",
+    "Connecticut: Census population data switched Connecticut from counties to planning regions, "
+    "but FARS still reports the old county codes through 2024. Connecticut population for 2021 to "
+    "2024 is therefore estimated here (state total split by 2020 county shares) and is not a Census "
+    "count.",
+    "Units with very few crashes (some Alaska areas, small independent cities in Virginia) give "
+    "noisy rates. Smoothing reduces this but does not remove it.",
 ]
 
 

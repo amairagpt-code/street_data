@@ -233,3 +233,34 @@ def test_missing_widget_key_leaves_no_handlers(cache):
     with pytest.raises(KeyError):
         stats_tab.build_stats_tab(cache, make_filter(cache), w, STATE_CODES)
     assert attached(w) == {k: 0 for k in w}
+
+
+CT_CAVEAT = ("Connecticut: Census population data switched Connecticut from counties to planning "
+             "regions, but FARS still reports the old county codes through 2024. Connecticut "
+             "population for 2021 to 2024 is therefore estimated here (state total split by 2020 "
+             "county shares) and is not a Census count.")
+NOISY_CAVEAT = ("Units with very few crashes (some Alaska areas, small independent cities in Virginia) "
+                "give noisy rates. Smoothing reduces this but does not remove it.")
+
+
+def test_caveats_include_connecticut_and_noisy_units():
+    assert CT_CAVEAT in stats_tab.FIXED_CAVEATS
+    assert NOISY_CAVEAT in stats_tab.FIXED_CAVEATS
+
+
+def test_caveats_rendered_in_tab(cache):
+    lay = stats_tab.build_stats_tab(cache, make_filter(cache), widgets(), STATE_CODES)
+    import html as _html
+    for line in (CT_CAVEAT, NOISY_CAVEAT):
+        assert _html.escape(line) in all_text(lay)
+    click(find(lay, Button, "Run test"))
+    for line in (CT_CAVEAT, NOISY_CAVEAT):
+        assert _html.escape(line) in all_text(lay)
+
+
+def test_tab_text_has_no_em_dash(cache):
+    assert not any("—" in t for t in stats_tab.FIXED_CAVEATS)
+    lay = stats_tab.build_stats_tab(cache, make_filter(cache), widgets(), STATE_CODES)
+    assert "—" not in all_text(lay) and "&mdash;" not in all_text(lay)
+    click(find(lay, Button, "Run test"))
+    assert "—" not in all_text(lay) and "&mdash;" not in all_text(lay)
