@@ -11,3 +11,9 @@ _server_snapshot/
 __pycache__/
 .claude/
 .DS_Store
+
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+!fars/assets/*.html

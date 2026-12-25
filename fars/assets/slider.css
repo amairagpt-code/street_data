@@ -1,0 +1,14 @@
+:host .bk-slider-title { color: #e0e0e0 !important; font-size: 11px !important; }
+:host .bk-input-group { color: #e0e0e0 !important; }
+:host .noUi-tooltip {
+    background: #1a1a2e !important;
+    color: #e0e0e0 !important;
+    border: 1px solid #2a2a4a !important;
+    border-radius: 6px !important;
+    font-size: 11px !important;
+    padding: 2px 6px !important;
+    display: block !important;
+}
+:host .noUi-handle { background: #4a90d9 !important; border: none !important; border-radius: 50% !important; box-shadow: none !important; }
+:host .noUi-connect { background: #4a90d9 !important; }
+:host .noUi-base, :host .noUi-target { background: #2a2a4a !important; border: none !important; border-radius: 4px !important; }
