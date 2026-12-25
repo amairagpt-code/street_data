@@ -4,7 +4,7 @@ UI only. All statistics live in county_stats.py (numpy + pandas).
 app.py calls build_stats_tab(...) and adds the result as one TabPanel.
 
 The test runs on the crashes selected by the HEATMAP tab filters, using the
-existing filter_df. Nothing here changes those widgets; it only reads them.
+shared crash selector. Nothing here changes those widgets; it only reads them.
 """
 import csv
 import html
@@ -18,13 +18,15 @@ from bokeh.layouts import column, row
 from bokeh.plotting import figure
 
 import county_stats as cs
+from fars.components import read_filters
+from fars.data import years_from_label
+from fars.constants import DARK_BG, DARK_PANEL, DARK_BORDER, TEXT_DIM, TEXT_LIGHT
 
 STATS_VERSION = "phase1-1"
 PERMUTATIONS = cs.DEFAULT_PERMUTATIONS
 DEFAULT_SEED = cs.DEFAULT_SEED
 
-DARK_BG, DARK_PANEL, DARK_BORDER = "#0d0d1a", "#1a1a2e", "#2a2a4a"
-TEXT_DIM, TEXT_LIGHT, ACCENT = "#666666", "#e0e0e0", "#4a90d9"
+ACCENT = "#4a90d9"
 
 # Shared, read-only across sessions (Bokeh imports this module once per process).
 _COUNTY_DATA = None
@@ -48,15 +50,6 @@ def _whole_cache_reconciliation(df):
         _CACHE_RECON.clear()
         _CACHE_RECON[key] = (ct_years, cs.reconciliation_summary(base, data, ct_years))
     return _CACHE_RECON[key]
-
-
-def _years_from_label(label):
-    """'2020-2024' -> [2020..2024]; '2021' -> [2021]. Mirrors the year widget format."""
-    label = str(label)
-    if "-" in label and len(label) == 9:
-        y1, y2 = int(label[:4]), int(label[5:])
-        return list(range(y1, y2 + 1))
-    return [int(label)]
 
 
 def _panel(text, extra=""):
@@ -89,11 +82,11 @@ FIXED_CAVEATS = [
 ]
 
 
-def build_stats_tab(df, filter_df, widgets, state_codes):
+def build_stats_tab(df, select_crashes, widgets, state_codes):
     """Return the Stats tab layout.
 
     df: the full crash cache (needs STATE, COUNTY, YEAR, ST_CASE).
-    filter_df: the app's existing filter function.
+    select_crashes: a function taking a CrashFilters selection.
     widgets: dict with keys year, state, drunk, ped, bike, age, hour (Heatmap widgets).
     state_codes: {int FIPS: state name}, the app's STATE_CODES.
     """
@@ -328,12 +321,11 @@ def build_stats_tab(df, filter_df, widgets, state_codes):
         fs = filter_state()
         ct_years, summary = _whole_cache_reconciliation(df)
         show_caveats(summary)
-        h0, h1 = widgets["hour"].value
-        t = filter_df(widgets["year"].value, widgets["state"].value, widgets["drunk"].value,
-                      widgets["ped"].value, widgets["bike"].value, h0, h1, age_val=widgets["age"].value)
-        state = widgets["state"].value
+        filters = read_filters(widgets)
+        t = select_crashes(filters)
+        state = filters.state
         res = cs.run_moran_test(t[["STATE", "COUNTY", "YEAR"]], _county_data(),
-                                _years_from_label(widgets["year"].value), ct_years,
+                                years_from_label(filters.year), ct_years,
                                 None if state == "All" else name_to_fips.get(state),
                                 permutations=PERMUTATIONS, seed=seed)
         if res["refused"]:

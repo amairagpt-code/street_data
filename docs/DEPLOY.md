@@ -6,7 +6,7 @@ Edit ONLY files in here. Nothing else on the Mac is part of the site.
 ## Map
 | What                  | Where                                              |
 |-----------------------|----------------------------------------------------|
-| The app               | app.py (+ stats_tab.py for the Stats tab)          |
+| The app               | app.py, fars/ (including assets), stats_tab.py and county_stats.py          |
 | Data rebuild          | build_cache.py (runs on EC2, writes the parquet). NOT shipped by deploy.sh, see "Cache" below |
 | County boundaries     | boundaries/ (for Moran's I)                        |
 | Scripts               | scripts/ (config, staging, deploy, rollback)       |
@@ -24,7 +24,7 @@ $SSH is a multi-word string and only works unquoted in bash. In zsh use:
     ssh -i "$SSH_KEY" "$EC2_HOST"
 
 ## The loop
-1. Edit app.py / stats_tab.py.
+1. Edit the relevant module under fars/ or the top-level app or statistics files.
 2. Staging on port 5007 (production on 5006 untouched):
        scripts/staging.sh start    rsync app files + boundaries/, start detached, print log tail
        scripts/staging.sh tunnel   ssh tunnel, then open http://localhost:5007/app (Ctrl-C closes it)
@@ -47,6 +47,8 @@ $SSH is a multi-word string and only works unquoted in bash. In zsh use:
 - First no-op deploy through scripts/deploy.sh: active, HTTP 200. DONE
 
 ## Cache
+
+The local cache builder imports state codes from `fars/constants.py`. Keep the package alongside `build_cache.py` when running this version.
 - Live: /home/ubuntu/fars_cache.parquet
   sha256 a66dbe04d7a3af86c80b9d461499c69eb7bce54b1b67d05737f4969e9261e6ff. No COUNTY column.
 - COUNTY build, NOT yet swapped in: /home/ubuntu/fars_cache_new.parquet
@@ -71,7 +73,6 @@ Cache swap procedure:
 ## Still open
 1. Google Maps key: rotate it and check billing. The GitHub history contains the old key.
 2. The server's /home/ubuntu is itself a git repo. NEVER commit or pull there. Flow is Mac -> GitHub -> deploy.sh.
-3. app.py defines SAT_URL / STREET_URL / TILE_OPTIONS twice (harmless). Delete one copy on your next edit.
 
 ## Verified vs not
 - Verified by running: pull_live.sh; deploy.sh no-op; deploy.sh with a real change (commit 799fe41,

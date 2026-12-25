@@ -1,0 +1,53 @@
+{% extends base %}
+{% block postamble %}
+<style>
+  #fars-loader {
+    position: fixed; inset: 0; z-index: 99999;
+    background: #0d0d1a;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    font-family: Calibri, sans-serif;
+    transition: opacity 0.6s ease;
+  }
+  #fars-loader.fade-out { opacity: 0; pointer-events: none; }
+  .loader-dot-row { display: flex; gap: 10px; margin-bottom: 36px; }
+  .loader-dot { width: 14px; height: 14px; border-radius: 50%; animation: loader-bounce 1.2s infinite ease-in-out; }
+  .loader-dot:nth-child(1) { background: #ff4444; animation-delay: 0s; }
+  .loader-dot:nth-child(2) { background: #ffd700; animation-delay: 0.15s; }
+  .loader-dot:nth-child(3) { background: #00d4ff; animation-delay: 0.3s; }
+  .loader-dot:nth-child(4) { background: #ff8c00; animation-delay: 0.45s; }
+  @keyframes loader-bounce { 0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; } 40% { transform: scale(1.2); opacity: 1; } }
+  .loader-title { color: #e0e0e0; font-size: 22px; font-weight: 600; margin: 0 0 10px; letter-spacing: 0.04em; }
+  .loader-sub   { color: #444; font-size: 13px; margin: 0 0 32px; letter-spacing: 0.06em; text-transform: uppercase; }
+  .loader-bar-track { width: 260px; height: 3px; background: #1e1e3a; border-radius: 4px; overflow: hidden; }
+  .loader-bar-fill  { height: 100%; width: 0%; background: #4a90d9; border-radius: 4px; animation: loader-bar 2.5s ease-in-out forwards; }
+  @keyframes loader-bar { 0% { width: 0%; } 40% { width: 60%; } 80% { width: 85%; } 100% { width: 92%; } }
+  .loader-url { margin-top: 40px; color: #2a2a4a; font-size: 12px; letter-spacing: 0.08em; }
+</style>
+<div id="fars-loader">
+  <div class="loader-dot-row">
+    <div class="loader-dot"></div><div class="loader-dot"></div>
+    <div class="loader-dot"></div><div class="loader-dot"></div>
+  </div>
+  <p class="loader-title">FARS Crash Map</p>
+  <p class="loader-sub">Loading 800,000+ crashes&hellip;</p>
+  <div class="loader-bar-track"><div class="loader-bar-fill"></div></div>
+  <p class="loader-url">usaccidentheatmap.org</p>
+</div>
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    function dismissLoader() {
+      var el = document.getElementById("fars-loader");
+      if (!el) return;
+      el.classList.add("fade-out");
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 700);
+    }
+    var checkInterval = setInterval(function () {
+      var canvas = document.querySelector(".bk-root canvas");
+      var tabs   = document.querySelector(".bk-root .bk-tabs-header");
+      if (canvas && tabs) { clearInterval(checkInterval); setTimeout(dismissLoader, 600); }
+    }, 300);
+    setTimeout(dismissLoader, 12000);
+  });
+</script>
+{% endblock %}

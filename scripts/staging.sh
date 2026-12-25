@@ -80,10 +80,10 @@ do_start() {
   fi
 
   local files="" f
-  for f in $APP_FILES; do [ -f "$f" ] && files="$files $f"; done
+  for f in $APP_FILES; do [ -e "$f" ] && files="$files $f"; done
   remote "mkdir -p $REMOTE_DIR/staging"
   # shellcheck disable=SC2086  # $files is a space-separated list of plain file names
-  rsync -e "$RSYNC_SSH" -av $files "$EC2_HOST:$REMOTE_DIR/staging/"
+  rsync -e "$RSYNC_SSH" -av --exclude=__pycache__ $files "$EC2_HOST:$REMOTE_DIR/staging/"
   rsync -e "$RSYNC_SSH" -avz boundaries/ "$EC2_HOST:$REMOTE_DIR/staging/boundaries/"
 
   echo "Stopping any previous staging process on port $PORT..."

@@ -15,6 +15,7 @@ from bokeh.models import Button, Div, RangeSlider, Select, TextInput  # noqa: E4
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import county_stats as cs  # noqa: E402
 import stats_tab  # noqa: E402
+from fars.data import CrashDataset, years_from_label  # noqa: E402
 
 STATE_CODES = {6: "California", 9: "Connecticut", 48: "Texas", 36: "New York"}
 
@@ -36,17 +37,6 @@ def synthetic_cache(seed=0):
     df["STATE_NAME"] = df.STATE.astype(int).map(STATE_CODES).fillna("Other")
     df["HOUR"] = rng.integers(0, 24, len(df))
     return df
-
-
-def make_filter(df):
-    """Same signature as app.filter_df; only year and state matter here."""
-    def filter_df(year_str, state_val, drunk_val, ped_val, bike_val, h_min, h_max, age_val="All"):
-        years = stats_tab._years_from_label(year_str)
-        t = df[df.YEAR.isin(years)]
-        if state_val != "All":
-            t = t[t.STATE_NAME == state_val]
-        return t[(t.HOUR >= h_min) & (t.HOUR <= h_max)]
-    return filter_df
 
 
 def widgets():
@@ -78,7 +68,7 @@ def cache():
 
 def test_runs_and_builds_csv(cache):
     w = widgets()
-    lay = stats_tab.build_stats_tab(cache, make_filter(cache), w, STATE_CODES)
+    lay = stats_tab.build_stats_tab(cache, CrashDataset(cache).select, w, STATE_CODES)
     run, dl = find(lay, Button, "Run test"), find(lay, Button, "Download results CSV")
     assert dl.disabled
     click(run)
@@ -103,7 +93,7 @@ def csv_blocks(body):
 def run_and_read(cache, year="2020"):
     w = widgets()
     w["year"].value = year
-    lay = stats_tab.build_stats_tab(cache, make_filter(cache), w, STATE_CODES)
+    lay = stats_tab.build_stats_tab(cache, CrashDataset(cache).select, w, STATE_CODES)
     click(find(lay, Button, "Run test"))
     src = [m for m in lay.references() if getattr(m, "data", None) is not None and "csv" in m.data][0]
     return all_text(lay), csv_blocks(src.data["csv"][0])
@@ -160,7 +150,7 @@ def test_state_with_every_county_dropped_is_named(cache):
 
 def test_same_seed_same_result_and_counter(cache):
     w = widgets()
-    lay = stats_tab.build_stats_tab(cache, make_filter(cache), w, STATE_CODES)
+    lay = stats_tab.build_stats_tab(cache, CrashDataset(cache).select, w, STATE_CODES)
     run = find(lay, Button, "Run test")
     src = [m for m in lay.references() if getattr(m, "data", None) is not None and "csv" in m.data][0]
     get = lambda: dict(r for r in csv.reader(io.StringIO(src.data["csv"][0].split("\r\n\r\n")[0])) if len(r) == 2)
@@ -175,7 +165,7 @@ def test_same_seed_same_result_and_counter(cache):
 
 def test_tiny_selection_refused(cache):
     w = widgets()
-    lay = stats_tab.build_stats_tab(cache, make_filter(cache), w, STATE_CODES)
+    lay = stats_tab.build_stats_tab(cache, CrashDataset(cache).select, w, STATE_CODES)
     w["hour"].value = (3, 3)
     w["state"].value = "Connecticut"
     click(find(lay, Button, "Run test"))
@@ -187,21 +177,21 @@ def test_tiny_selection_refused(cache):
 
 
 def test_bad_seed_refused(cache):
-    lay = stats_tab.build_stats_tab(cache, make_filter(cache), widgets(), STATE_CODES)
+    lay = stats_tab.build_stats_tab(cache, CrashDataset(cache).select, widgets(), STATE_CODES)
     find(lay, TextInput).value = "abc"
     click(find(lay, Button, "Run test"))
     assert "seed must be a whole number" in all_text(lay)
 
 
 def test_without_county_column_shows_message(cache):
-    lay = stats_tab.build_stats_tab(cache.drop(columns=["COUNTY"]), make_filter(cache), widgets(), STATE_CODES)
+    lay = stats_tab.build_stats_tab(cache.drop(columns=["COUNTY"]), CrashDataset(cache).select, widgets(), STATE_CODES)
     assert "County data is not available" in all_text(lay)
     assert not [b for b in lay.select({"type": Button})]
 
 
 def test_years_from_label():
-    assert stats_tab._years_from_label("2020-2024") == [2020, 2021, 2022, 2023, 2024]
-    assert stats_tab._years_from_label("2001") == [2001]
+    assert years_from_label("2020-2024") == [2020, 2021, 2022, 2023, 2024]
+    assert years_from_label("2001") == [2001]
 
 
 def attached(w):
@@ -211,7 +201,7 @@ def attached(w):
 
 def test_success_attaches_one_handler_per_widget(cache):
     w = widgets()
-    stats_tab.build_stats_tab(cache, make_filter(cache), w, STATE_CODES)
+    stats_tab.build_stats_tab(cache, CrashDataset(cache).select, w, STATE_CODES)
     assert attached(w) == {k: 1 for k in w}
 
 
@@ -222,7 +212,7 @@ def test_failure_while_building_layout_leaves_no_handlers(cache, monkeypatch):
         raise RuntimeError("layout failed")
     monkeypatch.setattr(stats_tab, "row", boom)
     with pytest.raises(RuntimeError, match="layout failed"):
-        stats_tab.build_stats_tab(cache, make_filter(cache), w, STATE_CODES)
+        stats_tab.build_stats_tab(cache, CrashDataset(cache).select, w, STATE_CODES)
     assert attached(w) == {k: 0 for k in w}
 
 
@@ -231,7 +221,7 @@ def test_missing_widget_key_leaves_no_handlers(cache):
     w = widgets()
     del w["hour"]
     with pytest.raises(KeyError):
-        stats_tab.build_stats_tab(cache, make_filter(cache), w, STATE_CODES)
+        stats_tab.build_stats_tab(cache, CrashDataset(cache).select, w, STATE_CODES)
     assert attached(w) == {k: 0 for k in w}
 
 
@@ -249,7 +239,7 @@ def test_caveats_include_connecticut_and_noisy_units():
 
 
 def test_caveats_rendered_in_tab(cache):
-    lay = stats_tab.build_stats_tab(cache, make_filter(cache), widgets(), STATE_CODES)
+    lay = stats_tab.build_stats_tab(cache, CrashDataset(cache).select, widgets(), STATE_CODES)
     import html as _html
     for line in (CT_CAVEAT, NOISY_CAVEAT):
         assert _html.escape(line) in all_text(lay)
@@ -260,7 +250,7 @@ def test_caveats_rendered_in_tab(cache):
 
 def test_tab_text_has_no_em_dash(cache):
     assert not any("\u2014" in t for t in stats_tab.FIXED_CAVEATS)
-    lay = stats_tab.build_stats_tab(cache, make_filter(cache), widgets(), STATE_CODES)
+    lay = stats_tab.build_stats_tab(cache, CrashDataset(cache).select, widgets(), STATE_CODES)
     assert "\u2014" not in all_text(lay) and "&mdash;" not in all_text(lay)
     click(find(lay, Button, "Run test"))
     assert "\u2014" not in all_text(lay) and "&mdash;" not in all_text(lay)

@@ -1,0 +1,7 @@
+<p style="color:#555;font-size:10px;text-transform:uppercase;letter-spacing:0.05em;margin:0 0 8px;">{{ title }}</p>
+{% for label, value, color in rows %}
+<div style="display:flex;justify-content:space-between;padding:3px 0;{% if not loop.last %}border-bottom:1px solid #1e1e3a;{% endif %}">
+    <span style="color:#555;font-size:10px;">{{ label }}</span>
+    <span style="color:{{ color }};font-size:{{ size }}px;font-weight:{{ weight }};">{{ value }}</span>
+</div>
+{% endfor %}

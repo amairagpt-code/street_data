@@ -1,0 +1,12 @@
+html, body, .bk-root { background: #0d0d1a !important; margin:0; padding:0; }
+.noUi-connect  { background: #555 !important; }
+.noUi-handle   { background: #e0e0e0 !important; border:none !important; border-radius:50% !important; box-shadow:none !important; }
+.noUi-base, .noUi-target { background: #2a2a4a !important; border:none !important; border-radius:4px !important; }
+.bk-tab        { background:#0d0d1a !important; color:#555 !important; border:none !important; border-bottom:2px solid transparent !important; border-radius:0 !important; padding:14px 32px !important; font-size:14px !important; font-weight:500 !important; letter-spacing:0.04em !important; text-transform:uppercase !important; }
+.bk-tab.bk-active { background:#0d0d1a !important; color:#e0e0e0 !important; border-bottom:2px solid #4a90d9 !important; }
+.bk-tab:hover  { color:#aaa !important; }
+.bk-tabs-header { background:#0d0d1a !important; border-bottom:1px solid #1e1e3a !important; padding:0 16px !important; }
+.bk-btn-default { background:transparent !important; border:1px solid #333 !important; color:#888 !important; border-radius:20px !important; font-size:12px !important; }
+.bk-btn-default:hover { border-color:#555 !important; color:#bbb !important; }
+.bk-btn-primary { background:#4a90d9 !important; border-color:#4a90d9 !important; color:#fff !important; border-radius:20px !important; font-size:13px !important; font-weight:600 !important; }
+.bk-btn-primary:hover { background:#5aa0e9 !important; }
